@@ -1,11 +1,11 @@
-from telethon import events
+from telethon import TelegramClient, events
 from telethon.tl.types import User
-from sqlalchemy import select
 
 from backend.app.core.config import settings
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.member import GroupMember
-from bot.userbot import get_shared_client
+
+from sqlalchemy import select
 
 
 async def start_userbot_listener():
@@ -14,9 +14,23 @@ async def start_userbot_listener():
     if not settings.USERBOT_ENABLED:
         return None
 
+    client = TelegramClient(
+        settings.USERBOT_SESSION_NAME,
+        settings.TELEGRAM_API_ID,
+        settings.TELEGRAM_API_HASH,
+        connection_retries=1,
+        retry_delay=1,
+        timeout=5,
+    )
     try:
-        client = await get_shared_client()
+        await client.connect()
+        if not await client.is_user_authorized():
+            await client.disconnect()
+            return None
+
+        await client.get_dialogs(limit=None)
     except Exception:
+        await client.disconnect()
         return None
 
     @client.on(events.NewMessage(incoming=True))
