@@ -139,8 +139,31 @@ async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
                             message_count=0,
                         )
                         session.add(member)
-                        await session.flush()
-                    member.historical_message_count = (member.historical_message_count or 0) + count
+                        try:
+                            await session.flush()
+                        except Exception:
+                            await session.rollback()
+                            # state را دوباره از session بگیر
+                            state = (
+                                await session.execute(
+                                    select(UserBotScanState).where(
+                                        UserBotScanState.group_chat_id == chat_id
+                                    )
+                                )
+                            ).scalar_one_or_none()
+                            member = (
+                                await session.execute(
+                                    select(GroupMember).where(
+                                        GroupMember.group_chat_id == chat_id,
+                                        GroupMember.user_telegram_id == user_id,
+                                    )
+                                )
+                            ).scalar_one_or_none()
+                            if not member:
+                                continue
+                    member.historical_message_count = (
+                        member.historical_message_count or 0
+                    ) + count
 
                 offset_id = batch_min_id
                 state.oldest_message_id = batch_min_id
