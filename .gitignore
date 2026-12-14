@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.py[cod]
+.env
+*.log
+.idea/
+.vscode/
+*.session
+*.session-journal
+*.lock
+shn-debug-bundle*

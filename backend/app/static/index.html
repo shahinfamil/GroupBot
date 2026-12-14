@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#6457d8">
+  <title>پنل مدیریت ربات</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v=2">
+  <link rel="stylesheet" href="/static/members.css?v=2">
+  <link rel="stylesheet" href="/static/members-table.css?v=9">
+  <link rel="stylesheet" href="/static/mute-modal.css?v=2">
+  <link rel="stylesheet" href="/static/mobile.css?v=12">
+</head>
+<body>
+  <div id="login-view" class="login-view">
+    <form id="login-form" class="login-card">
+      <div class="login-logo">SH</div>
+      <div>
+        <span class="brand-kicker">SHN CONTROL</span>
+        <h1>ورود به پنل مدیریت</h1>
+      </div>
+      <p class="login-copy">تنظیمات گروه‌ها و قوانین امنیتی را از یکجا مدیریت کنید.</p>
+      <label>نام کاربری
+        <input name="username" autocomplete="username" required placeholder="admin">
+      </label>
+      <label>رمز عبور
+        <input name="password" type="password" autocomplete="current-password" required placeholder="••••••••">
+      </label>
+      <button class="primary-button login-button" type="submit">ورود امن</button>
+      <div id="login-error" class="error-message"></div>
+    </form>
+  </div>
+
+  <div id="app" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">SH</div>
+        <div><strong>پنل مدیریت</strong><span>SHN Bot</span></div>
+      </div>
+
+      <nav class="main-nav">
+        <button class="nav-item active" data-view="groups">
+          <span class="nav-icon">▦</span><span>گروه‌ها</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-icon">⚙</span><span>تنظیمات</span>
+        </button>
+        <button class="nav-item" data-view="members">
+          <span class="nav-icon">👥</span><span>اعضا</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="admin-mini"><div>م</div><span><strong>مدیر اصلی</strong><small>دسترسی کامل</small></span></div>
+        <button id="logout" class="logout-button">خروج از حساب</button>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div>
+          <span class="page-kicker">داشبورد مدیریتی</span>
+          <h1 id="page-title">گروه‌های فعال</h1>
+        </div>
+        <div class="connection-badge"><i></i><span>سیستم متصل</span></div>
+      </header>
+
+      <section id="groups-view" class="view active">
+        <div class="toolbar">
+          <div class="search-box"><span>⌕</span><input id="search" placeholder="جستجوی نام یا آیدی گروه..."></div>
+          <button id="refresh" class="secondary-button">⟳ به‌روزرسانی</button>
+        </div>
+        <div class="stats-row">
+          <article><span>تعداد گروه‌ها</span><strong id="group-count">0</strong></article>
+          <article><span>گروه‌های فعال</span><strong id="active-count">0</strong></article>
+          <article><span>وضعیت ربات</span><strong class="success-text">آنلاین</strong></article>
+        </div>
+        <div id="groups-grid" class="groups-grid"></div>
+      </section>
+
+      <section id="settings-view" class="view">
+        <div id="no-group" class="empty-state">
+          <div class="empty-icon">⚙</div>
+          <h2>گروهی انتخاب نشده است</h2>
+          <p>برای مشاهده و تغییر تنظیمات، یکی از گروه‌های فهرست را انتخاب کنید.</p>
+          <button id="choose-group" class="primary-button">انتخاب گروه</button>
+        </div>
+
+        <form id="settings-form" class="settings-panel hidden">
+          <div class="settings-header">
+            <div class="selected-group">
+              <div class="group-avatar" id="selected-avatar">گ</div>
+              <div><span>تنظیمات فعال برای</span><h2 id="selected-title">گروه</h2></div>
+            </div>
+            <button type="submit" class="primary-button">ذخیره تغییرات</button>
+          </div>
+
+          <div class="settings-layout">
+            <aside class="settings-tabs" id="settings-tabs">
+              <button type="button" class="settings-tab active" data-tab="welcome"><span>👋</span><div><strong>خوش‌آمدگویی</strong><small>پیام و تصاویر ورود</small></div></button>
+              <button type="button" class="settings-tab" data-tab="security"><span>🛡</span><div><strong>امنیت</strong><small>ضداسپم و ضدفلود</small></div></button>
+              <button type="button" class="settings-tab" data-tab="locks"><span>🔒</span><div><strong>قفل محتوا</strong><small>قفل‌ها و محدودیت‌ها</small></div></button>
+              <button type="button" class="settings-tab" data-tab="warnings"><span>⚠</span><div><strong>اخطارها</strong><small>دستورات کنترل</small></div></button>
+              <button type="button" class="settings-tab" data-tab="points"><span>🏆</span><div><strong>امتیاز و سطح</strong><small>روزانه، فعالیت و رتبه‌بندی</small></div></button>
+              <button type="button" class="settings-tab" data-tab="custom"><span>💬</span><div><strong>پاسخ‌های سفارشی</strong><small>کلمات، ریپلای و واکنش</small></div></button>
+            </aside>
+            <div class="settings-content" id="settings-content"></div>
+          </div>
+        </form>
+      </section>
+
+      <section id="members-view" class="view">
+        <div id="no-member-group" class="empty-state">
+          <div class="empty-icon">👥</div>
+          <h2>گروهی انتخاب نشده است</h2>
+          <p>برای مدیریت اعضا ابتدا گروه موردنظر را انتخاب کنید.</p>
+          <button id="choose-member-group" class="primary-button">انتخاب گروه</button>
+        </div>
+        <div id="members-panel" class="members-panel hidden">
+          <div class="members-header">
+            <div><span class="page-kicker">مدیریت کاربران</span><h2 id="members-title">اعضای گروه</h2></div>
+            <button id="refresh-members" type="button" class="secondary-button">⟳ به‌روزرسانی</button>
+          </div>
+          <div class="members-toolbar">
+            <div class="search-box member-search"><span>⌕</span><input id="member-search" placeholder="جستجوی نام، یوزرنیم یا آیدی..."></div>
+            <select id="role-filter" class="table-filter"><option value="">همه نقش‌ها</option><option value="creator">صاحب گروه</option><option value="administrator">ادمین‌ها</option><option value="member">اعضا</option></select>
+            <select id="status-filter" class="table-filter"><option value="">همه وضعیت‌ها</option><option value="active">فعال</option><option value="left">خارج‌شده</option><option value="muted">سکوت</option><option value="kicked">اخراج‌شده</option><option value="banned">مسدود</option></select>
+            <select id="points-filter" class="table-filter"><option value="">همه امتیازات</option><option value="positive">امتیاز بیشتر از صفر</option><option value="zero">بدون امتیاز</option><option value="top10">ده نفر برتر امتیاز</option><option value="topmessages">ده نفر پرپیام</option></select>
+            <strong id="member-count" class="member-count">۰ عضو</strong>
+          </div>
+          <div class="members-table-wrap">
+            <table class="members-table">
+              <thead><tr><th>کاربر</th><th>آیدی</th><th>نقش</th><th>امتیاز و سطح</th><th>اخطارها</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+              <tbody id="members-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="mute-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header"><div><span class="page-kicker">مدیریت سکوت</span><h2>مدت سکوت کاربر</h2></div><button type="button" id="mute-modal-close" class="modal-close">×</button></div>
+      <div class="mute-options">
+        <label><input type="radio" name="mute-type" value="permanent" checked><span><strong>سکوت بی‌نهایت</strong><small>تا زمان رفع دستی سکوت</small></span></label>
+        <label><input type="radio" name="mute-type" value="timed"><span><strong>سکوت با مدت مشخص</strong><small>انتخاب دقیقه، ساعت یا روز</small></span></label>
+      </div>
+      <div id="mute-duration-fields" class="mute-duration-fields hidden">
+        <input id="mute-duration-value" type="number" min="1" value="60">
+        <select id="mute-duration-unit"><option value="minute">دقیقه</option><option value="hour" selected>ساعت</option><option value="day">روز</option></select>
+      </div>
+      <label class="mute-reason">دلیل سکوت<textarea id="mute-reason" rows="3" placeholder="دلیل اختیاری..."></textarea></label>
+      <div class="modal-actions"><button type="button" id="mute-modal-cancel" class="secondary-button">انصراف</button><button type="button" id="mute-modal-confirm" class="primary-button">تأیید سکوت</button></div>
+    </div>
+  </div>
+
+  <div id="action-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div><span class="page-kicker" id="action-modal-kicker">مدیریت عضو</span><h2 id="action-modal-title">دلیل عملیات</h2></div>
+        <button type="button" id="action-modal-close" class="modal-close">×</button>
+      </div>
+      <label class="mute-reason">دلیل عملیات<textarea id="action-reason" rows="3" placeholder="دلیل اختیاری..."></textarea></label>
+      <div class="modal-actions">
+        <button type="button" id="action-modal-cancel" class="secondary-button">انصراف</button>
+        <button type="button" id="action-modal-confirm" class="primary-button">تأیید عملیات</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/static/app.js?v=44"></script>
+</body>
+</html>

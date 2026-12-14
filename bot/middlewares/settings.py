@@ -1,0 +1,48 @@
+import time
+from typing import Any, Awaitable, Callable
+
+from aiogram import BaseMiddleware
+from aiogram.types import TelegramObject
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from backend.app.db.session import AsyncSessionLocal
+from backend.app.models.group import Group
+
+
+class GroupSettingsMiddleware(BaseMiddleware):
+    def __init__(self, ttl_seconds: int = 30) -> None:
+        self._cache: dict[int, tuple[float, Any]] = {}
+        self._ttl = ttl_seconds
+
+    async def get_cached(self, chat_id: int) -> Any:
+        now = time.monotonic()
+        cached = self._cache.get(chat_id)
+        if cached:
+            expires_at, settings = cached
+            if expires_at > now:
+                return settings
+
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(
+                select(Group)
+                .options(selectinload(Group.settings))
+                .where(Group.chat_id == chat_id)
+            )
+            group = result.scalar_one_or_none()
+
+        settings = group.settings if group else None
+        self._cache[chat_id] = (now + self._ttl, settings)
+        return settings
+
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        chat = getattr(event, "chat", None)
+        chat_type = getattr(chat, "type", None)
+        if chat and chat_type in ("group", "supergroup"):
+            data["group_settings"] = await self.get_cached(chat.id)
+        return await handler(event, data)
