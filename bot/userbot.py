@@ -4,7 +4,6 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from telethon import TelegramClient
 from telethon.errors import FloodWaitError
 from telethon.tl.types import PeerUser, User as TlUser
@@ -22,7 +21,7 @@ _scan_lock = asyncio.Lock()
 
 
 async def get_shared_client() -> TelegramClient:
-    """یک client مشترک برای listener و اسکن تاریخچه."""
+    """یک client برای listener و اسکن — نه دو تا روی یک session."""
     global _client
 
     if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
@@ -53,7 +52,6 @@ async def get_shared_client() -> TelegramClient:
 
 
 def _message_sender_id(message) -> int | None:
-    """استخراج user_id فرستنده از پیام (همه اعضا، نه فقط یک نفر)."""
     if getattr(message, "action", None) is not None:
         return None
 
@@ -72,40 +70,6 @@ def _message_sender_id(message) -> int | None:
         except (TypeError, ValueError):
             return None
     return None
-
-
-async def _get_or_create_member(session, chat_id: int, user_id: int) -> GroupMember | None:
-    result = await session.execute(
-        select(GroupMember).where(
-            GroupMember.group_chat_id == chat_id,
-            GroupMember.user_telegram_id == user_id,
-        )
-    )
-    member = result.scalar_one_or_none()
-    if member:
-        return member
-
-    member = GroupMember(
-        group_chat_id=chat_id,
-        user_telegram_id=user_id,
-        role="member",
-        status="active",
-        historical_message_count=0,
-        message_count=0,
-    )
-    session.add(member)
-    try:
-        await session.flush()
-        return member
-    except IntegrityError:
-        await session.rollback()
-        result = await session.execute(
-            select(GroupMember).where(
-                GroupMember.group_chat_id == chat_id,
-                GroupMember.user_telegram_id == user_id,
-            )
-        )
-        return result.scalar_one_or_none()
 
 
 async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
@@ -161,12 +125,10 @@ async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
                             batch_counts[sender_id] += 1
 
                 except FloodWaitError as exc:
-                    wait_for = int(getattr(exc, "seconds", 5)) + 1
-                    logger.warning("FloodWait %ss on history scan chat=%s", wait_for, chat_id)
-                    await asyncio.sleep(wait_for)
+                    await asyncio.sleep(int(getattr(exc, "seconds", 5)) + 1)
                     continue
                 except Exception as exc:
-                    logger.exception("history scan batch failed chat=%s", chat_id)
+                    logger.exception("history scan failed chat=%s", chat_id)
                     return {"ok": False, "error": str(exc), "scanned": total_scanned}
 
                 if batch_len == 0:
@@ -184,26 +146,30 @@ async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
                     )
                     return {"ok": True, "complete": True, "scanned": total_scanned}
 
-                # state ممکن است بعد از rollback قبلی detached باشد
-                state = (
-                    await session.execute(
-                        select(UserBotScanState).where(UserBotScanState.group_chat_id == chat_id)
-                    )
-                ).scalar_one_or_none()
-                if not state:
-                    state = UserBotScanState(group_chat_id=chat_id)
-                    session.add(state)
-                    await session.flush()
-
-                unique_users = 0
+                # مثل نسخه اول: بدون rollback وسط حلقه
                 for user_id, count in batch_counts.items():
-                    member = await _get_or_create_member(session, chat_id, user_id)
+                    member = (
+                        await session.execute(
+                            select(GroupMember).where(
+                                GroupMember.group_chat_id == chat_id,
+                                GroupMember.user_telegram_id == user_id,
+                            )
+                        )
+                    ).scalar_one_or_none()
                     if not member:
-                        continue
+                        member = GroupMember(
+                            group_chat_id=chat_id,
+                            user_telegram_id=user_id,
+                            role="member",
+                            status="active",
+                            historical_message_count=0,
+                            message_count=0,
+                        )
+                        session.add(member)
+                        await session.flush()
                     member.historical_message_count = (
                         member.historical_message_count or 0
                     ) + count
-                    unique_users += 1
 
                 offset_id = batch_min_id
                 state.oldest_message_id = batch_min_id
@@ -211,7 +177,7 @@ async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
                 await session.commit()
                 print(
                     f"[HISTORY_SCAN] chat={chat_id} scanned≈{total_scanned} "
-                    f"users_in_batch={unique_users} offset={offset_id}",
+                    f"users={len(batch_counts)} offset={offset_id}",
                     flush=True,
                 )
                 await asyncio.sleep(0.5)
