@@ -44,6 +44,18 @@ async def get_shared_client() -> TelegramClient:
         return _client
 
 
+async def _fetch_profile(client: TelegramClient, user_id: int) -> tuple[str | None, str | None, str | None]:
+    try:
+        entity = await client.get_entity(user_id)
+        return (
+            getattr(entity, "first_name", None),
+            getattr(entity, "last_name", None),
+            getattr(entity, "username", None),
+        )
+    except Exception:
+        return None, None, None
+
+
 async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
     if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
         return {"ok": False, "error": "TELEGRAM_API_ID و TELEGRAM_API_HASH تنظیم نشده‌اند"}
@@ -130,10 +142,23 @@ async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
                             )
                         )
                     ).scalar_one_or_none()
+
+                    need_profile = (
+                        member is None
+                        or not member.first_name
+                        or not member.username
+                    )
+                    first_name = last_name = username = None
+                    if need_profile:
+                        first_name, last_name, username = await _fetch_profile(client, user_id)
+
                     if not member:
                         member = GroupMember(
                             group_chat_id=chat_id,
                             user_telegram_id=user_id,
+                            first_name=first_name,
+                            last_name=last_name,
+                            username=username,
                             role="member",
                             status="active",
                             historical_message_count=0,
@@ -141,6 +166,14 @@ async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:
                         )
                         session.add(member)
                         await session.flush()
+                    else:
+                        if not member.first_name and first_name:
+                            member.first_name = first_name
+                        if not member.last_name and last_name:
+                            member.last_name = last_name
+                        if not member.username and username:
+                            member.username = username
+
                     member.historical_message_count = (
                         member.historical_message_count or 0
                     ) + count
