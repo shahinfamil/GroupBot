@@ -71,7 +71,7 @@ class IsLockCommand(Filter):
         return field is not None
 
 
-def build_permissions_from_settings(settings, unlock_all: bool | None = None) -> ChatPermissions:
+def build_permissions_from_flags(flags: dict, unlock_all: bool | None = None) -> ChatPermissions:
     if unlock_all is True:
         return ChatPermissions(
             can_send_messages=True,
@@ -87,7 +87,7 @@ def build_permissions_from_settings(settings, unlock_all: bool | None = None) ->
             can_react_to_messages=True,
         )
 
-    if unlock_all is False or getattr(settings, "lock_all", False):
+    if unlock_all is False or flags.get("lock_all"):
         return ChatPermissions(
             can_send_messages=False,
             can_send_audios=False,
@@ -99,28 +99,28 @@ def build_permissions_from_settings(settings, unlock_all: bool | None = None) ->
             can_send_polls=False,
             can_send_other_messages=False,
             can_add_web_page_previews=False,
-            can_react_to_messages=not getattr(settings, "lock_reactions", False),
+            can_react_to_messages=not flags.get("lock_reactions", False),
         )
 
     other_ok = not (
-        getattr(settings, "lock_stickers", False)
-        or getattr(settings, "lock_gifs", False)
-        or getattr(settings, "lock_games", False)
-        or getattr(settings, "lock_inline", False)
+        flags.get("lock_stickers")
+        or flags.get("lock_gifs")
+        or flags.get("lock_games")
+        or flags.get("lock_inline")
     )
 
     return ChatPermissions(
         can_send_messages=True,
-        can_send_photos=not getattr(settings, "lock_photos", False),
-        can_send_videos=not getattr(settings, "lock_videos", False),
-        can_send_video_notes=not getattr(settings, "lock_videos", False),
-        can_send_voice_notes=not getattr(settings, "lock_voices", False),
-        can_send_audios=not getattr(settings, "lock_voices", False),
-        can_send_documents=not getattr(settings, "lock_documents", False),
-        can_send_polls=not getattr(settings, "lock_polls", False),
+        can_send_photos=not flags.get("lock_photos", False),
+        can_send_videos=not flags.get("lock_videos", False),
+        can_send_video_notes=not flags.get("lock_videos", False),
+        can_send_voice_notes=not flags.get("lock_voices", False),
+        can_send_audios=not flags.get("lock_voices", False),
+        can_send_documents=not flags.get("lock_documents", False),
+        can_send_polls=not flags.get("lock_polls", False),
         can_send_other_messages=other_ok,
-        can_add_web_page_previews=not getattr(settings, "lock_links", False),
-        can_react_to_messages=not getattr(settings, "lock_reactions", False),
+        can_add_web_page_previews=not flags.get("lock_links", False),
+        can_react_to_messages=not flags.get("lock_reactions", False),
     )
 
 
@@ -161,7 +161,25 @@ async def lock_command(message: Message, bot: Bot):
 
         setattr(group.settings, field, not unlock)
         await session.commit()
-        settings_snapshot = group.settings
+
+        # مهم: کپی ساده قبل از expire شدن ORM
+        s = group.settings
+        flags = {
+            "lock_all": bool(s.lock_all),
+            "lock_photos": bool(s.lock_photos),
+            "lock_videos": bool(s.lock_videos),
+            "lock_voices": bool(s.lock_voices),
+            "lock_stickers": bool(s.lock_stickers),
+            "lock_gifs": bool(s.lock_gifs),
+            "lock_documents": bool(s.lock_documents),
+            "lock_links": bool(s.lock_links),
+            "lock_forwards": bool(s.lock_forwards),
+            "lock_polls": bool(s.lock_polls),
+            "lock_locations": bool(s.lock_locations),
+            "lock_games": bool(s.lock_games),
+            "lock_inline": bool(s.lock_inline),
+            "lock_reactions": bool(s.lock_reactions),
+        }
 
     clear_settings_cache(message.chat.id)
 
@@ -185,9 +203,9 @@ async def lock_command(message: Message, bot: Bot):
 
     try:
         if field == "lock_all":
-            permissions = build_permissions_from_settings(settings_snapshot, unlock_all=unlock)
+            permissions = build_permissions_from_flags(flags, unlock_all=unlock)
         else:
-            permissions = build_permissions_from_settings(settings_snapshot, unlock_all=None)
+            permissions = build_permissions_from_flags(flags, unlock_all=None)
 
         await bot.set_chat_permissions(message.chat.id, permissions=permissions)
         await message.reply(
