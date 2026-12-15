@@ -51,7 +51,7 @@ def parse_lock(text: str):
 
     for close in ("قفل ", "بستن ", "lock ", "close ", "disable "):
         if value.startswith(close):
-            target = normalize(value[len(close):])
+            target = normalize(value[len(close) :])
             unlock = False
             break
     else:
@@ -59,7 +59,7 @@ def parse_lock(text: str):
         target = None
         for open_prefix in ("باز کردن ", "بازکردن ", "باز ", "unlock ", "open ", "enable "):
             if value.startswith(open_prefix):
-                target = normalize(value[len(open_prefix):])
+                target = normalize(value[len(open_prefix) :])
                 break
         if target is None:
             return None, False
@@ -77,6 +77,60 @@ class IsLockCommand(Filter):
             return False
         field, _ = parse_lock(message.text)
         return field is not None
+
+
+def build_permissions_from_settings(settings, unlock_all: bool | None = None) -> ChatPermissions:
+    """مجوز پیش‌فرض اعضا را از فلگ‌های قفل در DB بساز."""
+    if unlock_all is True:
+        return ChatPermissions(
+            can_send_messages=True,
+            can_send_audios=True,
+            can_send_documents=True,
+            can_send_photos=True,
+            can_send_videos=True,
+            can_send_video_notes=True,
+            can_send_voice_notes=True,
+            can_send_polls=True,
+            can_send_other_messages=True,
+            can_add_web_page_previews=True,
+            can_react_to_messages=True,
+        )
+    if unlock_all is False or getattr(settings, "lock_all", False):
+        return ChatPermissions(
+            can_send_messages=False,
+            can_send_audios=False,
+            can_send_documents=False,
+            can_send_photos=False,
+            can_send_videos=False,
+            can_send_video_notes=False,
+            can_send_voice_notes=False,
+            can_send_polls=False,
+            can_send_other_messages=False,
+            can_add_web_page_previews=False,
+            can_react_to_messages=not getattr(settings, "lock_reactions", False),
+        )
+
+    # other_messages: استیکر / گیف / بازی / اینلاین
+    other_ok = not (
+        getattr(settings, "lock_stickers", False)
+        or getattr(settings, "lock_gifs", False)
+        or getattr(settings, "lock_games", False)
+        or getattr(settings, "lock_inline", False)
+    )
+
+    return ChatPermissions(
+        can_send_messages=True,
+        can_send_photos=not getattr(settings, "lock_photos", False),
+        can_send_videos=not getattr(settings, "lock_videos", False),
+        can_send_video_notes=not getattr(settings, "lock_videos", False),
+        can_send_voice_notes=not getattr(settings, "lock_voices", False),
+        can_send_audios=not getattr(settings, "lock_voices", False),
+        can_send_documents=not getattr(settings, "lock_documents", False),
+        can_send_polls=not getattr(settings, "lock_polls", False),
+        can_send_other_messages=other_ok,
+        can_add_web_page_previews=not getattr(settings, "lock_links", False),
+        can_react_to_messages=not getattr(settings, "lock_reactions", False),
+    )
 
 
 @router.message(
@@ -106,7 +160,7 @@ async def lock_command(message: Message, bot: Bot):
             .options(selectinload(Group.settings))
             .where(
                 Group.chat_id == message.chat.id,
-                Group.is_active == True,
+                Group.is_active == True,  # noqa: E712
             )
         )
         group = result.scalar_one_or_none()
@@ -116,42 +170,7 @@ async def lock_command(message: Message, bot: Bot):
 
         setattr(group.settings, field, not unlock)
         await session.commit()
-
-    if field == "lock_all":
-        try:
-            permissions = ChatPermissions(
-                can_send_messages=unlock,
-                can_send_audios=unlock,
-                can_send_documents=unlock,
-                can_send_photos=unlock,
-                can_send_videos=unlock,
-                can_send_video_notes=unlock,
-                can_send_voice_notes=unlock,
-                can_send_polls=unlock,
-                can_send_other_messages=unlock,
-                can_add_web_page_previews=unlock,
-            )
-            await bot.set_chat_permissions(message.chat.id, permissions=permissions)
-            await message.reply(
-                "🔓 گروه با موفقیت باز شد." if unlock else "🔒 گروه با موفقیت قفل شد."
-            )
-        except Exception as exc:
-            await message.reply(f"❌ محدودیت گروه اعمال نشد: {exc}")
-        return
-
-    if field == "lock_reactions":
-        try:
-            chat = await bot.get_chat(message.chat.id)
-            current = chat.permissions
-            if current:
-                permissions = current.model_copy(update={"can_react_to_messages": unlock})
-                await bot.set_chat_permissions(message.chat.id, permissions=permissions)
-            await message.reply(
-                "🔓 ری‌اکشن باز شد." if unlock else "🔒 ری‌اکشن غیرفعال شد."
-            )
-        except Exception as exc:
-            await message.reply(f"❌ مجوز ری‌اکشن اعمال نشد: {exc}")
-        return
+        settings = group.settings
 
     labels = {
         "lock_links": "لینک",
@@ -164,10 +183,27 @@ async def lock_command(message: Message, bot: Bot):
         "lock_documents": "فایل",
         "lock_games": "بازی",
         "lock_inline": "اینلاین",
+        "lock_reactions": "ری‌اکشن",
         "lock_polls": "نظر‌سنجی",
         "lock_locations": "لوکیشن",
+        "lock_all": "گروه",
     }
-    await message.reply(
-        f"{'🔓' if unlock else '🔒'} قفل {labels.get(field, field)} "
-        f"{'باز شد' if unlock else 'فعال شد'}."
-    )
+    label = labels.get(field, field)
+
+    try:
+        if field == "lock_all":
+            permissions = build_permissions_from_settings(settings, unlock_all=unlock)
+        else:
+            permissions = build_permissions_from_settings(settings, unlock_all=None)
+
+        await bot.set_chat_permissions(message.chat.id, permissions=permissions)
+        await message.reply(
+            f"{'🔓' if unlock else '🔒'} قفل {label} "
+            f"{'باز شد' if unlock else 'فعال شد'}."
+        )
+    except Exception as exc:
+        # DB ذخیره شده؛ اگر مجوز API نخورد حداقل middleware اعمال می‌کند
+        await message.reply(
+            f"{'🔓' if unlock else '🔒'} قفل {label} در تنظیمات ذخیره شد "
+            f"(اعمال مجوز تلگرام: {exc})."
+        )
