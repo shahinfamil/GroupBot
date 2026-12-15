@@ -5,7 +5,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timedelta, timezone
 from html import escape
-
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group, GroupSettings
 from backend.app.models.moderation import Warn, ModerationLog
@@ -312,6 +311,8 @@ async def reply_moderation(message: Message, bot: Bot):
                     can_add_web_page_previews=True,
                 ),
             )
+            clear_antiflood_member_state(chat_id, user_id)
+            
             async with AsyncSessionLocal() as session:
                 member = await upsert_group_member(session, chat_id, target)
                 if member:
@@ -498,6 +499,8 @@ async def handle_warn_action(callback: CallbackQuery, bot: Bot):
                         can_add_web_page_previews=True,
                     ),
                 )
+                clear_antiflood_member_state(chat_id, user_id)
+                
                 if member:
                     member.status = "active"
                     member.warn_count = 0
