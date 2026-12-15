@@ -27,6 +27,10 @@ DELETED_NAMES = {
 }
 
 
+def is_deleted_name(name: str | None) -> bool:
+    return str(name or "").strip().lower() in DELETED_NAMES
+
+
 class MemberAction(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
     duration_minutes: int | None = Field(default=None, ge=0, le=525600)
@@ -96,18 +100,19 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
     async with Bot(settings.BOT_TOKEN).context() as bot:
         for member in members:
             stored_name = str(member.first_name or "").strip().lower()
-            # فقط حساب‌های واقعاً دیلیت‌شده → left
-            # کسی که فقط message_count=0 است left نمی‌شود
-            if stored_name in DELETED_NAMES and member.status != "left":
+            if is_deleted_name(stored_name) and member.status != "left":
                 member.status = "left"
+                member.first_name = "حساب حذف‌شده"
+                member.username = None
                 changed = True
 
             try:
                 target_member = await bot.get_chat_member(chat_id, member.user_telegram_id)
                 target_user = getattr(target_member, "user", None)
                 telegram_status = getattr(target_member, "status", None)
-                target_name = str(getattr(target_user, "first_name", "") or "").strip().lower()
-                is_deleted = bool(getattr(target_user, "is_deleted", False)) or target_name in DELETED_NAMES
+                target_name = str(getattr(target_user, "first_name", "") or "").strip()
+                target_name_l = target_name.lower()
+                is_deleted = bool(getattr(target_user, "is_deleted", False)) or is_deleted_name(target_name_l)
 
                 role = (
                     "creator"
@@ -142,6 +147,13 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                     if member.status != "banned":
                         member.status = "banned"
                         changed = True
+                elif is_deleted:
+                    if member.status != "left":
+                        member.status = "left"
+                        changed = True
+                    member.first_name = "حساب حذف‌شده"
+                    member.username = None
+                    changed = True
                 elif latest_action == "unban":
                     if telegram_status in ("kicked", "left", "banned"):
                         if member.status != "left":
@@ -152,35 +164,67 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                         changed = True
                 elif member.status == "banned":
                     pass
-                elif is_deleted:
-                    if member.status != "left":
-                        member.status = "left"
-                        changed = True
-                elif telegram_status in ("left", "kicked", "banned"):
+                elif telegram_status in ("left", "kicked"):
                     if member.status != telegram_status:
                         member.status = telegram_status
                         changed = True
+                elif telegram_status == "banned":
+                    if member.status != "banned":
+                        member.status = "banned"
+                        changed = True
+                elif telegram_status in ("member", "restricted", "creator", "administrator"):
+                    if member.status == "left" and not is_deleted:
+                        member.status = "active"
+                        changed = True
+                    if target_name and not is_deleted_name(target_name_l):
+                        if member.first_name != target_name:
+                            member.first_name = target_name
+                            changed = True
+                        last_name = getattr(target_user, "last_name", None)
+                        if last_name is not None and member.last_name != last_name:
+                            member.last_name = last_name
+                            changed = True
+                    uname = getattr(target_user, "username", None)
+                    if uname and member.username != uname:
+                        member.username = uname
+                        changed = True
+
             except Exception as exc:
                 error_text = str(exc).upper()
-                if any(
-                    marker in error_text
-                    for marker in ("USER_NOT_PARTICIPANT", "USER_ID_INVALID", "CHAT_MEMBER_NOT_FOUND")
-                ):
-                    latest_log_result = await db.execute(
-                        select(ModerationLog.action)
-                        .where(
-                            ModerationLog.group_chat_id == chat_id,
-                            ModerationLog.user_telegram_id == member.user_telegram_id,
-                        )
-                        .order_by(ModerationLog.created_at.desc(), ModerationLog.id.desc())
-                        .limit(1)
+                latest_log_result = await db.execute(
+                    select(ModerationLog.action)
+                    .where(
+                        ModerationLog.group_chat_id == chat_id,
+                        ModerationLog.user_telegram_id == member.user_telegram_id,
                     )
-                    latest_action = latest_log_result.scalar_one_or_none()
-                    if latest_action == "ban":
-                        if member.status != "banned":
-                            member.status = "banned"
-                            changed = True
-                    elif latest_action != "unban" and member.status != "left":
+                    .order_by(ModerationLog.created_at.desc(), ModerationLog.id.desc())
+                    .limit(1)
+                )
+                latest_action = latest_log_result.scalar_one_or_none()
+
+                if latest_action == "ban":
+                    if member.status != "banned":
+                        member.status = "banned"
+                        changed = True
+                elif any(
+                    m in error_text
+                    for m in (
+                        "USER_DEACTIVATED",
+                        "USER_ID_INVALID",
+                        "PEER_ID_INVALID",
+                    )
+                ):
+                    if member.status != "left":
+                        member.status = "left"
+                        changed = True
+                    member.first_name = "حساب حذف‌شده"
+                    member.username = None
+                    changed = True
+                elif any(
+                    m in error_text
+                    for m in ("USER_NOT_PARTICIPANT", "CHAT_MEMBER_NOT_FOUND")
+                ):
+                    if latest_action != "unban" and member.status not in ("left", "kicked", "banned"):
                         member.status = "left"
                         changed = True
 
@@ -224,24 +268,24 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
             getattr(group_settings, "level_names", None),
             getattr(group_settings, "level_thresholds", None),
         )
-        deleted_name = str(member.first_name or "").strip().lower()
-        is_deleted = member.status == "left" and deleted_name in DELETED_NAMES
+        deleted = is_deleted_name(member.first_name)
+        status = "left" if deleted else member.status
         response_rows.append(
             {
                 "id": member.id,
                 "telegram_id": member.user_telegram_id,
-                "username": member.username,
-                "first_name": member.first_name or ("حساب حذف‌شده" if is_deleted else None),
-                "last_name": member.last_name,
+                "username": None if deleted else member.username,
+                "first_name": "حساب حذف‌شده" if deleted else member.first_name,
+                "last_name": None if deleted else member.last_name,
                 "role": member.role,
-                "status": member.status,
+                "status": status,
                 "warn_count": member.warn_count,
                 "points": points,
                 "daily_points": getattr(member, "daily_points", 0) or 0,
                 "message_count": total_messages,
                 "level": level,
                 "joined_at": member.joined_at,
-                "deleted": is_deleted,
+                "deleted": deleted,
                 "member_tag": member.member_tag,
             }
         )
@@ -559,6 +603,8 @@ async def leaderboard(chat_id: int, limit: int = 10, db: AsyncSession = Depends(
 
     rows = []
     for rank, member in enumerate(members, start=1):
+        if is_deleted_name(member.first_name):
+            continue
         points = member.points or 0
         message_count = (member.historical_message_count or 0) + (member.message_count or 0)
         level, _, _, _, _ = calculate_level(

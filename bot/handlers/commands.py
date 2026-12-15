@@ -12,6 +12,18 @@ from bot.services.template import persian_datetime
 
 router = Router()
 
+DELETED_NAMES = {
+    "deleted account",
+    "deletedaccount",
+    "deleted user",
+    "حساب حذف‌شده",
+    "حساب حذف شده",
+}
+
+
+def is_deleted_member(member: GroupMember) -> bool:
+    return str(member.first_name or "").strip().lower() in DELETED_NAMES
+
 
 class IsStatsCommand(Filter):
     def __init__(self, commands: set[str]):
@@ -170,7 +182,7 @@ async def points_stats_command(message: Message, bot):
                 GroupMember.status.notin_(["left", "kicked", "banned"]),
             )
             .order_by(GroupMember.points.desc(), GroupMember.message_count.desc())
-            .limit(10)
+            .limit(20)
         )
         members = list(result.scalars().all())
 
@@ -180,7 +192,13 @@ async def points_stats_command(message: Message, bot):
 
     medals = ("🥇", "🥈", "🥉")
     rows = []
-    for rank, member in enumerate(members, 1):
+    rank = 0
+    for member in members:
+        if is_deleted_member(member):
+            continue
+        rank += 1
+        if rank > 10:
+            break
         name = (
             " ".join(part for part in (member.first_name, member.last_name) if part)
             or member.username
@@ -190,6 +208,10 @@ async def points_stats_command(message: Message, bot):
         rows.append(
             f"{medal}\u200fنفر {persian_number(rank)} -  {name}  با  {persian_number(member.points or 0)} امتیاز"
         )
+
+    if not rows:
+        await message.reply("هنوز امتیازی ثبت نشده است.", parse_mode=None)
+        return
 
     template = getattr(settings, "points_leaderboard_template", None)
     text = build_leaderboard_template(template, "🏆 رتبه‌بندی امتیازات", rows)
@@ -231,7 +253,7 @@ async def group_stats_command(message: Message, bot):
                 GroupMember.status.notin_(["left", "kicked", "banned"]),
             )
             .order_by(total_expr.desc(), GroupMember.points.desc())
-            .limit(50)
+            .limit(80)
         )
         members = list(result.scalars().all())
 
@@ -251,6 +273,8 @@ async def group_stats_command(message: Message, bot):
 
     rank = 0
     for member in members:
+        if is_deleted_member(member):
+            continue
         combined = (member.historical_message_count or 0) + (member.message_count or 0)
         if combined <= 0:
             continue
