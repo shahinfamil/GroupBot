@@ -1,4 +1,3 @@
-import json
 import re
 import time
 from collections import defaultdict
@@ -23,47 +22,6 @@ def clear_antiflood_member_state(chat_id: int, user_id: int) -> None:
     key = (chat_id, user_id)
     _antiflood_muted_until.pop(key, None)
     _message_times.pop(key, None)
-
-
-def normalize_phrase(text: str | None) -> str:
-    if not text:
-        return ""
-    normalized = " ".join(str(text).strip().lower().replace("‌", " ").split())
-    return normalized.strip(" !?؟،,.-_:؛")
-
-
-def parse_daily_phrases(raw: str | None) -> list[tuple[str, int]]:
-    parsed: list[tuple[str, int]] = []
-    for line in (raw or "").splitlines():
-        line = line.strip()
-        if not line or "|" not in line:
-            continue
-        phrase, amount_text = line.rsplit("|", 1)
-        phrase = normalize_phrase(phrase)
-        try:
-            amount = int(amount_text.strip())
-        except (TypeError, ValueError):
-            continue
-        if phrase and amount > 0:
-            parsed.append((phrase, amount))
-    return list(dict.fromkeys(parsed))
-
-
-def format_phrase_cooldown(now_dt: datetime, available_dt: datetime) -> str:
-    remaining = max(timedelta(0), available_dt - now_dt)
-    total_minutes = max(1, int((remaining.total_seconds() + 59) // 60))
-    hours, minutes = divmod(total_minutes, 60)
-
-    if hours:
-        remaining_text = f"{to_persian_digits(hours)} ساعت"
-        if minutes:
-            remaining_text += f" و {to_persian_digits(minutes)} دقیقه"
-    else:
-        remaining_text = f"{to_persian_digits(minutes)} دقیقه"
-
-    local_available = available_dt.astimezone()
-    _, time_text = persian_datetime(local_available)
-    return f"❌امکان امتیاز دوباره نیست.\n🕒 حدود {remaining_text} دیگر در ساعت {time_text} تلاش کنید."
 
 
 class EnforceMiddleware(BaseMiddleware):
@@ -98,20 +56,33 @@ class EnforceMiddleware(BaseMiddleware):
         text = event.text or event.caption or ""
         should_delete = bool(getattr(settings, "lock_all", False))
 
-        if getattr(settings, "lock_photos", False) and event.photo:
+        # عکس (شامل ارسال به‌صورت فایل تصویری)
+        if getattr(settings, "lock_photos", False):
+            if event.photo:
+                should_delete = True
+            elif event.document and (event.document.mime_type or "").startswith("image/"):
+                should_delete = True
+
+        if getattr(settings, "lock_videos", False):
+            if event.video or event.video_note:
+                should_delete = True
+            elif event.document and (event.document.mime_type or "").startswith("video/"):
+                should_delete = True
+
+        if getattr(settings, "lock_voices", False) and (event.voice or event.audio):
             should_delete = True
-        if getattr(settings, "lock_videos", False) and (event.video or getattr(event, "video_note", None)):
-            should_delete = True
-        if getattr(settings, "lock_voices", False) and (event.voice or getattr(event, "audio", None)):
-            should_delete = True
+
         if getattr(settings, "lock_stickers", False) and event.sticker:
             should_delete = True
+
         if getattr(settings, "lock_gifs", False) and event.animation:
             should_delete = True
+
         if getattr(settings, "lock_documents", False) and event.document:
             should_delete = True
+
         if getattr(settings, "lock_links", False):
-            entities = event.entities or event.caption_entities or []
+            entities = list(event.entities or []) + list(event.caption_entities or [])
             link_patterns = (
                 r"https?://",
                 r"t\.me/",
@@ -120,21 +91,26 @@ class EnforceMiddleware(BaseMiddleware):
                 r"(?<![\w@])(?:[a-z0-9\-]+\.)+(?:com|net|org|ir|io|me|info|co|tv|app)(?![\w])",
             )
             lower_text = text.lower()
-            if any(entity.type in ("url", "text_link") for entity in entities) or any(
-                re.search(pattern, lower_text, re.IGNORECASE) for pattern in link_patterns
+            if any(getattr(e, "type", None) in ("url", "text_link") for e in entities) or any(
+                re.search(p, lower_text, re.IGNORECASE) for p in link_patterns
             ):
                 should_delete = True
+
         if getattr(settings, "lock_forwards", False) and (
-            getattr(event, "forward_origin", None) or getattr(event, "forward_from_chat", None)
+            event.forward_origin or event.forward_from_chat or event.forward_from
         ):
             should_delete = True
-        if getattr(settings, "lock_polls", False) and getattr(event, "poll", None):
+
+        if getattr(settings, "lock_polls", False) and event.poll:
             should_delete = True
+
         if getattr(settings, "lock_locations", False) and (event.location or event.venue):
             should_delete = True
+
         if getattr(settings, "lock_games", False) and event.game:
             should_delete = True
-        if getattr(settings, "lock_inline", False) and getattr(event, "via_bot", None):
+
+        if getattr(settings, "lock_inline", False) and event.via_bot:
             should_delete = True
 
         if is_privileged:
@@ -188,19 +164,23 @@ class EnforceMiddleware(BaseMiddleware):
                             member.status = "muted"
                             member.muted_until = muted_until
                             member.warn_reset_at = muted_until
-                            session.add(ModerationLog(
-                                group_chat_id=event.chat.id,
-                                user_telegram_id=event.from_user.id,
-                                admin_telegram_id=0,
-                                action="mute",
-                                reason="فلود پیام",
-                                details="60 minutes",
-                            ))
+                            session.add(
+                                ModerationLog(
+                                    group_chat_id=event.chat.id,
+                                    user_telegram_id=event.from_user.id,
+                                    admin_telegram_id=0,
+                                    action="mute",
+                                    reason="فلود پیام",
+                                    details="60 minutes",
+                                )
+                            )
                             await session.commit()
 
                     template = getattr(settings, "antiflood_mute_message", None)
                     mention = event.from_user.mention_html()
-                    text_template = template or "کاربر ({mention}) به‌خاطر تکرار پیام‌ها به مدت {duration} سکوت شد."
+                    text_template = template or (
+                        "کاربر ({mention}) به‌خاطر تکرار پیام‌ها به مدت {duration} سکوت شد."
+                    )
                     try:
                         notify_text = text_template.format(
                             mention=mention,
@@ -216,4 +196,5 @@ class EnforceMiddleware(BaseMiddleware):
 
                 timestamps.clear()
                 return None
+
         return await handler(event, data)
