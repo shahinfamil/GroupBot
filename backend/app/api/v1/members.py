@@ -18,6 +18,14 @@ from datetime import datetime, timedelta, timezone
 
 router = APIRouter(prefix="/members", tags=["Members"])
 
+DELETED_NAMES = {
+    "deleted account",
+    "deletedaccount",
+    "deleted user",
+    "حساب حذف‌شده",
+    "حساب حذف شده",
+}
+
 
 class MemberAction(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
@@ -38,10 +46,7 @@ async def get_member(session: AsyncSession, chat_id: int, user_id: int):
     return result.scalar_one_or_none()
 
 
-
-
 def build_member_mention(member: GroupMember | None, user_id: int, bot_user=None) -> str:
-    # ۱. اول از خود User تلگرام استفاده کن (بهترین حالت)
     if bot_user is not None:
         try:
             if getattr(bot_user, "first_name", None):
@@ -49,7 +54,6 @@ def build_member_mention(member: GroupMember | None, user_id: int, bot_user=None
         except Exception:
             pass
 
-    # ۲. از اطلاعات دیتابیس
     name = ""
     username = None
 
@@ -59,7 +63,6 @@ def build_member_mention(member: GroupMember | None, user_id: int, bot_user=None
         name = f"{first} {last}".strip()
         username = member.username
 
-    # ۳. اگر هنوز اسم نداشتیم
     if not name:
         if username:
             name = f"@{username}"
@@ -67,6 +70,14 @@ def build_member_mention(member: GroupMember | None, user_id: int, bot_user=None
             name = "کاربر"
 
     return f'<a href="tg://user?id={user_id}">{escape(name)}</a>'
+
+
+def format_moderation_template(template: str | None, mention: str, **values) -> str:
+    text = template or "کاربر ({mention})"
+    try:
+        return text.format(mention=mention, **values)
+    except (KeyError, ValueError):
+        return text.replace("{mention}", mention)
 
 
 @router.get("/{chat_id}")
@@ -85,8 +96,9 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
     async with Bot(settings.BOT_TOKEN).context() as bot:
         for member in members:
             stored_name = str(member.first_name or "").strip().lower()
-            stored_deleted = stored_name in {"deleted account", "deletedaccount", "deleted user", "حساب حذف‌شده", "حساب حذف شده"} or (not stored_name and not member.username)
-            if stored_deleted and member.status != "left":
+            # فقط حساب‌های واقعاً دیلیت‌شده → left
+            # کسی که فقط message_count=0 است left نمی‌شود
+            if stored_name in DELETED_NAMES and member.status != "left":
                 member.status = "left"
                 changed = True
 
@@ -95,9 +107,15 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                 target_user = getattr(target_member, "user", None)
                 telegram_status = getattr(target_member, "status", None)
                 target_name = str(getattr(target_user, "first_name", "") or "").strip().lower()
-                is_deleted = bool(getattr(target_user, "is_deleted", False)) or target_name in {"deleted account", "deletedaccount", "deleted user", "حساب حذف‌شده", "حساب حذف شده"}
+                is_deleted = bool(getattr(target_user, "is_deleted", False)) or target_name in DELETED_NAMES
 
-                role = "creator" if telegram_status == "creator" else "administrator" if telegram_status == "administrator" else "member"
+                role = (
+                    "creator"
+                    if telegram_status == "creator"
+                    else "administrator"
+                    if telegram_status == "administrator"
+                    else "member"
+                )
                 if member.role != role:
                     member.role = role
                     changed = True
@@ -133,7 +151,6 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                         member.status = "active"
                         changed = True
                 elif member.status == "banned":
-                    # وضعیت مسدودی قبلی را حفظ کن؛ تلگرام آن را اغلب kicked گزارش می‌دهد.
                     pass
                 elif is_deleted:
                     if member.status != "left":
@@ -145,7 +162,10 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                         changed = True
             except Exception as exc:
                 error_text = str(exc).upper()
-                if any(marker in error_text for marker in ("USER_NOT_PARTICIPANT", "USER_ID_INVALID", "CHAT_MEMBER_NOT_FOUND")):
+                if any(
+                    marker in error_text
+                    for marker in ("USER_NOT_PARTICIPANT", "USER_ID_INVALID", "CHAT_MEMBER_NOT_FOUND")
+                ):
                     latest_log_result = await db.execute(
                         select(ModerationLog.action)
                         .where(
@@ -163,6 +183,7 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                     elif latest_action != "unban" and member.status != "left":
                         member.status = "left"
                         changed = True
+
     now = datetime.now(timezone.utc)
     warning_changed = False
     for member in members:
@@ -183,7 +204,8 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
     if search:
         search = search.strip().lower()
         members = [
-            member for member in members
+            member
+            for member in members
             if search in (member.username or "").lower()
             or search in (member.first_name or "").lower()
             or search in (member.last_name or "").lower()
@@ -193,35 +215,36 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
     response_rows = []
     for member in members:
         points = getattr(member, "points", 0) or 0
-        message_count = (getattr(member, "historical_message_count", 0) or 0) + (getattr(member, "message_count", 0) or 0)
+        total_messages = (getattr(member, "historical_message_count", 0) or 0) + (
+            getattr(member, "message_count", 0) or 0
+        )
         level, _, _, _, _ = calculate_level(
-            message_count,
+            total_messages,
             points,
             getattr(group_settings, "level_names", None),
             getattr(group_settings, "level_thresholds", None),
         )
         deleted_name = str(member.first_name or "").strip().lower()
-        is_deleted = member.status == "left" and (
-            deleted_name in {"deleted account", "deletedaccount", "deleted user", "حساب حذف‌شده", "حساب حذف شده"}
-            or (not deleted_name and not member.username)
+        is_deleted = member.status == "left" and deleted_name in DELETED_NAMES
+        response_rows.append(
+            {
+                "id": member.id,
+                "telegram_id": member.user_telegram_id,
+                "username": member.username,
+                "first_name": member.first_name or ("حساب حذف‌شده" if is_deleted else None),
+                "last_name": member.last_name,
+                "role": member.role,
+                "status": member.status,
+                "warn_count": member.warn_count,
+                "points": points,
+                "daily_points": getattr(member, "daily_points", 0) or 0,
+                "message_count": total_messages,
+                "level": level,
+                "joined_at": member.joined_at,
+                "deleted": is_deleted,
+                "member_tag": member.member_tag,
+            }
         )
-        response_rows.append({
-            "id": member.id,
-            "telegram_id": member.user_telegram_id,
-            "username": member.username,
-            "first_name": member.first_name or "حساب حذف‌شده",
-            "last_name": member.last_name,
-            "role": member.role,
-            "status": member.status,
-            "warn_count": member.warn_count,
-            "points": points,
-            "daily_points": getattr(member, "daily_points", 0) or 0,
-            "message_count": (getattr(member, "historical_message_count", 0) or 0) + (getattr(member, "message_count", 0) or 0),
-            "level": level,
-            "joined_at": member.joined_at,
-            "deleted": is_deleted,
-            "member_tag": member.member_tag,
-        })
     return response_rows
 
 
@@ -270,7 +293,6 @@ async def warn_member(chat_id: int, user_id: int, data: WarnAction, db: AsyncSes
         )
 
         if reached_limit:
-            mute_applied = False
             try:
                 chat_info = await bot.get_chat(chat_id)
                 if chat_info.type == "supergroup":
@@ -280,7 +302,6 @@ async def warn_member(chat_id: int, user_id: int, data: WarnAction, db: AsyncSes
                         permissions=ChatPermissions(can_send_messages=False),
                         until_date=member.muted_until,
                     )
-                    mute_applied = True
                     member.status = "muted"
                 else:
                     print(f"[WARN MUTE SKIPPED] chat={chat_id} is {chat_info.type}; supergroup required")
@@ -289,16 +310,28 @@ async def warn_member(chat_id: int, user_id: int, data: WarnAction, db: AsyncSes
 
         await db.commit()
         if reached_limit:
-            keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔇 سکوت ۱ ساعته", callback_data=f"warn_action:mute:{chat_id}:{user_id}")],
-                [InlineKeyboardButton(text="🚫 سیک", callback_data=f"warn_action:ban:{chat_id}:{user_id}")],
-                [InlineKeyboardButton(text="✅ بخشش", callback_data=f"warn_action:pardon:{chat_id}:{user_id}")],
-            ])
-            await bot.send_message(chat_id, f"{warning_text}\n⚠️ به حد نصاب اخطار رسیده است. برای مجازات یکی از گزینه‌ها را انتخاب کنید:", parse_mode="HTML", reply_markup=keyboard)
+            keyboard = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="🔇 سکوت ۱ ساعته", callback_data=f"warn_action:mute:{chat_id}:{user_id}")],
+                    [InlineKeyboardButton(text="🚫 سیک", callback_data=f"warn_action:ban:{chat_id}:{user_id}")],
+                    [InlineKeyboardButton(text="✅ بخشش", callback_data=f"warn_action:pardon:{chat_id}:{user_id}")],
+                ]
+            )
+            await bot.send_message(
+                chat_id,
+                f"{warning_text}\n⚠️ به حد نصاب اخطار رسیده است. برای مجازات یکی از گزینه‌ها را انتخاب کنید:",
+                parse_mode="HTML",
+                reply_markup=keyboard,
+            )
         else:
             await bot.send_message(chat_id, warning_text, parse_mode="HTML")
 
-    return {"message": "اخطار ثبت شد", "warn_count": member.warn_count, "warn_limit": warn_limit, "muted_for_minutes": 60 if reached_limit else None}
+    return {
+        "message": "اخطار ثبت شد",
+        "warn_count": member.warn_count,
+        "warn_limit": warn_limit,
+        "muted_for_minutes": 60 if reached_limit else None,
+    }
 
 
 @router.post("/{chat_id}/{user_id}/mute")
@@ -307,7 +340,6 @@ async def mute_member(chat_id: int, user_id: int, data: MemberAction, db: AsyncS
     if not member:
         raise HTTPException(404, "عضو در فهرست گروه پیدا نشد")
 
-    from datetime import datetime, timedelta, timezone
     duration = data.duration_minutes
     muted_until = None if not duration else datetime.now(timezone.utc) + timedelta(minutes=duration)
 
@@ -331,7 +363,16 @@ async def mute_member(chat_id: int, user_id: int, data: MemberAction, db: AsyncS
 
     member.status = "muted"
     member.muted_until = muted_until
-    db.add(ModerationLog(group_chat_id=chat_id, user_telegram_id=user_id, admin_telegram_id=0, action="mute", reason=data.reason, details=(None if not duration else f"{duration} minutes")))
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="mute",
+            reason=data.reason,
+            details=(None if not duration else f"{duration} minutes"),
+        )
+    )
     await db.commit()
     return {
         "message": "عضو سکوت شد" if duration else "عضو به صورت دائمی سکوت شد",
@@ -347,22 +388,38 @@ async def unmute_member(chat_id: int, user_id: int, data: MemberAction, db: Asyn
         raise HTTPException(404, "عضو در فهرست گروه پیدا نشد")
 
     async with Bot(settings.BOT_TOKEN).context() as bot:
-        await bot.restrict_chat_member(chat_id, user_id, permissions=ChatPermissions(
-            can_send_messages=True,
-            can_send_media_messages=True,
-            can_send_other_messages=True,
-            can_add_web_page_previews=True,
-        ))
+        await bot.restrict_chat_member(
+            chat_id,
+            user_id,
+            permissions=ChatPermissions(
+                can_send_messages=True,
+                can_send_media_messages=True,
+                can_send_other_messages=True,
+                can_add_web_page_previews=True,
+            ),
+        )
 
     member.status = "active"
     member.warn_count = 0
     member.muted_until = None
     member.warn_reset_at = None
 
-    from bot.handlers.enforce import clear_antiflood_member_state
-    clear_antiflood_member_state(chat_id, user_id)
+    try:
+        from bot.middlewares.enforce import clear_antiflood_member_state
 
-    db.add(ModerationLog(group_chat_id=chat_id, user_telegram_id=user_id, admin_telegram_id=0, action="unmute", reason=data.reason))
+        clear_antiflood_member_state(chat_id, user_id)
+    except Exception:
+        pass
+
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="unmute",
+            reason=data.reason,
+        )
+    )
     await db.commit()
     return {"message": "سکوت عضو رفع شد"}
 
@@ -378,7 +435,15 @@ async def kick_member(chat_id: int, user_id: int, data: MemberAction, db: AsyncS
         await bot.unban_chat_member(chat_id, user_id)
 
     member.status = "kicked"
-    db.add(ModerationLog(group_chat_id=chat_id, user_telegram_id=user_id, admin_telegram_id=0, action="kick", reason=data.reason))
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="kick",
+            reason=data.reason,
+        )
+    )
     await db.commit()
     return {"message": "عضو از گروه اخراج شد"}
 
@@ -395,7 +460,15 @@ async def ban_member(chat_id: int, user_id: int, data: MemberAction, db: AsyncSe
     async with Bot(settings.BOT_TOKEN).context() as bot:
         await bot.ban_chat_member(chat_id, user_id)
 
-    db.add(ModerationLog(group_chat_id=chat_id, user_telegram_id=user_id, admin_telegram_id=0, action="ban", reason=data.reason))
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="ban",
+            reason=data.reason,
+        )
+    )
     await db.commit()
     return {"message": "عضو مسدود شد"}
 
@@ -411,7 +484,15 @@ async def unban_member(chat_id: int, user_id: int, data: MemberAction, db: Async
 
     async with Bot(settings.BOT_TOKEN).context() as bot:
         await bot.unban_chat_member(chat_id, user_id)
-    db.add(ModerationLog(group_chat_id=chat_id, user_telegram_id=user_id, admin_telegram_id=0, action="unban", reason=data.reason))
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="unban",
+            reason=data.reason,
+        )
+    )
     await db.commit()
     return {"message": "مسدودی عضو رفع شد"}
 
@@ -425,13 +506,15 @@ async def unwarn_member(chat_id: int, user_id: int, data: MemberAction, db: Asyn
         return {"message": "عضو اخطاری ندارد", "warn_count": 0}
 
     member.warn_count -= 1
-    db.add(ModerationLog(
-        group_chat_id=chat_id,
-        user_telegram_id=user_id,
-        admin_telegram_id=0,
-        action="unwarn",
-        reason=data.reason or "برداشتن یک اخطار",
-    ))
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="unwarn",
+            reason=data.reason or "برداشتن یک اخطار",
+        )
+    )
     await db.commit()
     return {"message": "یک اخطار برداشته شد", "warn_count": member.warn_count}
 
@@ -443,13 +526,15 @@ async def clear_member_warns(chat_id: int, user_id: int, data: MemberAction, db:
         raise HTTPException(404, "عضو در فهرست گروه پیدا نشد")
 
     member.warn_count = 0
-    db.add(ModerationLog(
-        group_chat_id=chat_id,
-        user_telegram_id=user_id,
-        admin_telegram_id=0,
-        action="clear_warns",
-        reason=data.reason or "پاک‌کردن همه اخطارها",
-    ))
+    db.add(
+        ModerationLog(
+            group_chat_id=chat_id,
+            user_telegram_id=user_id,
+            admin_telegram_id=0,
+            action="clear_warns",
+            reason=data.reason or "پاک‌کردن همه اخطارها",
+        )
+    )
     await db.commit()
     return {"message": "همه اخطارهای عضو پاک شد", "warn_count": 0}
 
@@ -468,9 +553,7 @@ async def leaderboard(chat_id: int, limit: int = 10, db: AsyncSession = Depends(
     members = list(result.scalars().all())
 
     settings_result = await db.execute(
-        select(GroupSettings)
-        .join(Group, GroupSettings.group_id == Group.id)
-        .where(Group.chat_id == chat_id)
+        select(GroupSettings).join(Group, GroupSettings.group_id == Group.id).where(Group.chat_id == chat_id)
     )
     group_settings = settings_result.scalar_one_or_none()
 
@@ -488,22 +571,20 @@ async def leaderboard(chat_id: int, limit: int = 10, db: AsyncSession = Depends(
             getattr(group_settings, "level_messages_cap", None),
             getattr(group_settings, "level_points_weight", None),
         )
-        full_name = " ".join(part for part in (member.first_name, member.last_name) if part) or member.username or "کاربر"
-        rows.append({
-            "rank": rank,
-            "telegram_id": member.user_telegram_id,
-            "name": full_name,
-            "points": points,
-            "daily_points": member.daily_points or 0,
-            "message_count": message_count,
-            "level": level,
-        })
+        full_name = (
+            " ".join(part for part in (member.first_name, member.last_name) if part)
+            or member.username
+            or "کاربر"
+        )
+        rows.append(
+            {
+                "rank": rank,
+                "telegram_id": member.user_telegram_id,
+                "name": full_name,
+                "points": points,
+                "daily_points": member.daily_points or 0,
+                "message_count": message_count,
+                "level": level,
+            }
+        )
     return rows
-
-
-def format_moderation_template(template: str | None, mention: str, **values) -> str:
-    text = template or "کاربر ({mention})"
-    try:
-        return text.format(mention=mention, **values)
-    except (KeyError, ValueError):
-        return text.replace("{mention}", mention)
