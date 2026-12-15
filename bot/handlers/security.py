@@ -43,7 +43,7 @@ def parse_lock(text: str):
 
     for close in ("قفل ", "بستن ", "lock ", "close ", "disable "):
         if value.startswith(close):
-            target = normalize(value[len(close) :])
+            target = normalize(value[len(close):])
             unlock = False
             break
     else:
@@ -51,7 +51,7 @@ def parse_lock(text: str):
         target = None
         for open_prefix in ("باز کردن ", "بازکردن ", "باز ", "unlock ", "open ", "enable "):
             if value.startswith(open_prefix):
-                target = normalize(value[len(open_prefix) :])
+                target = normalize(value[len(open_prefix):])
                 break
         if target is None:
             return None, False
@@ -72,7 +72,6 @@ class IsLockCommand(Filter):
 
 
 def build_permissions_from_settings(settings, unlock_all: bool | None = None) -> ChatPermissions:
-    """مجوز پیش‌فرض اعضا را از فلگ‌های قفل در DB بساز."""
     if unlock_all is True:
         return ChatPermissions(
             can_send_messages=True,
@@ -103,7 +102,6 @@ def build_permissions_from_settings(settings, unlock_all: bool | None = None) ->
             can_react_to_messages=not getattr(settings, "lock_reactions", False),
         )
 
-    # استیکر / گیف / بازی / اینلاین زیر یک پرچم تلگرام هستند
     other_ok = not (
         getattr(settings, "lock_stickers", False)
         or getattr(settings, "lock_gifs", False)
@@ -163,8 +161,6 @@ async def lock_command(message: Message, bot: Bot):
 
         setattr(group.settings, field, not unlock)
         await session.commit()
-
-        # برای استفاده بعد از بسته شدن session
         settings_snapshot = group.settings
 
     clear_settings_cache(message.chat.id)

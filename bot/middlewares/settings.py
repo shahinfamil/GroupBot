@@ -39,7 +39,6 @@ class GroupSettingsMiddleware(BaseMiddleware):
             )
             group = result.scalar_one_or_none()
             settings = group.settings if group else None
-            # قبل از بسته شدن session همه فیلدهای لازم را بخوانیم
             if settings is not None:
                 _ = (
                     settings.lock_all,
