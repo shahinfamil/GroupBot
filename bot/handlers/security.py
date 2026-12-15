@@ -6,17 +6,9 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
+from bot.middlewares.settings import clear_settings_cache
 
 router = Router()
-
-
-async def get_settings(chat_id: int):
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Group).options(selectinload(Group.settings)).where(Group.chat_id == chat_id)
-        )
-        group = result.scalar_one_or_none()
-        return group.settings if group else None
 
 
 def normalize(text: str) -> str:
@@ -95,6 +87,7 @@ def build_permissions_from_settings(settings, unlock_all: bool | None = None) ->
             can_add_web_page_previews=True,
             can_react_to_messages=True,
         )
+
     if unlock_all is False or getattr(settings, "lock_all", False):
         return ChatPermissions(
             can_send_messages=False,
@@ -110,7 +103,7 @@ def build_permissions_from_settings(settings, unlock_all: bool | None = None) ->
             can_react_to_messages=not getattr(settings, "lock_reactions", False),
         )
 
-    # other_messages: استیکر / گیف / بازی / اینلاین
+    # استیکر / گیف / بازی / اینلاین زیر یک پرچم تلگرام هستند
     other_ok = not (
         getattr(settings, "lock_stickers", False)
         or getattr(settings, "lock_gifs", False)
@@ -170,7 +163,11 @@ async def lock_command(message: Message, bot: Bot):
 
         setattr(group.settings, field, not unlock)
         await session.commit()
-        settings = group.settings
+
+        # برای استفاده بعد از بسته شدن session
+        settings_snapshot = group.settings
+
+    clear_settings_cache(message.chat.id)
 
     labels = {
         "lock_links": "لینک",
@@ -192,9 +189,9 @@ async def lock_command(message: Message, bot: Bot):
 
     try:
         if field == "lock_all":
-            permissions = build_permissions_from_settings(settings, unlock_all=unlock)
+            permissions = build_permissions_from_settings(settings_snapshot, unlock_all=unlock)
         else:
-            permissions = build_permissions_from_settings(settings, unlock_all=None)
+            permissions = build_permissions_from_settings(settings_snapshot, unlock_all=None)
 
         await bot.set_chat_permissions(message.chat.id, permissions=permissions)
         await message.reply(
@@ -202,7 +199,6 @@ async def lock_command(message: Message, bot: Bot):
             f"{'باز شد' if unlock else 'فعال شد'}."
         )
     except Exception as exc:
-        # DB ذخیره شده؛ اگر مجوز API نخورد حداقل middleware اعمال می‌کند
         await message.reply(
             f"{'🔓' if unlock else '🔒'} قفل {label} در تنظیمات ذخیره شد "
             f"(اعمال مجوز تلگرام: {exc})."
