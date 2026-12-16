@@ -1,3 +1,5 @@
+import logging
+
 from aiogram import Bot, F, Router
 from aiogram.filters import Filter
 from aiogram.types import ChatPermissions, Message
@@ -9,6 +11,7 @@ from backend.app.models.group import Group
 from bot.middlewares.settings import clear_settings_cache
 
 router = Router()
+logger = logging.getLogger(__name__)
 
 
 def normalize(text: str) -> str:
@@ -71,7 +74,7 @@ class IsLockCommand(Filter):
         return field is not None
 
 
-def build_permissions_from_flags(flags: dict, unlock_all: bool | None = None) -> ChatPermissions:
+def build_permissions(flags: dict, unlock_all: bool | None = None) -> ChatPermissions:
     if unlock_all is True:
         return ChatPermissions(
             can_send_messages=True,
@@ -160,9 +163,8 @@ async def lock_command(message: Message, bot: Bot):
             return
 
         setattr(group.settings, field, not unlock)
-        await session.commit()
+        await session.flush()
 
-        # مهم: کپی ساده قبل از expire شدن ORM
         s = group.settings
         flags = {
             "lock_all": bool(s.lock_all),
@@ -180,8 +182,10 @@ async def lock_command(message: Message, bot: Bot):
             "lock_inline": bool(s.lock_inline),
             "lock_reactions": bool(s.lock_reactions),
         }
+        await session.commit()
 
     clear_settings_cache(message.chat.id)
+    logger.info("LOCK chat=%s field=%s unlock=%s flags=%s", message.chat.id, field, unlock, flags)
 
     labels = {
         "lock_links": "لینک",
@@ -203,9 +207,9 @@ async def lock_command(message: Message, bot: Bot):
 
     try:
         if field == "lock_all":
-            permissions = build_permissions_from_flags(flags, unlock_all=unlock)
+            permissions = build_permissions(flags, unlock_all=unlock)
         else:
-            permissions = build_permissions_from_flags(flags, unlock_all=None)
+            permissions = build_permissions(flags, unlock_all=None)
 
         await bot.set_chat_permissions(message.chat.id, permissions=permissions)
         await message.reply(
@@ -213,6 +217,7 @@ async def lock_command(message: Message, bot: Bot):
             f"{'باز شد' if unlock else 'فعال شد'}."
         )
     except Exception as exc:
+        logger.exception("set_chat_permissions failed")
         await message.reply(
             f"{'🔓' if unlock else '🔒'} قفل {label} در تنظیمات ذخیره شد "
             f"(اعمال مجوز تلگرام: {exc})."

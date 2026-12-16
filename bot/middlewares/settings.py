@@ -20,16 +20,17 @@ def clear_settings_cache(chat_id: int | None = None) -> None:
 
 
 class GroupSettingsMiddleware(BaseMiddleware):
-    def __init__(self, ttl_seconds: int = 3) -> None:
+    def __init__(self, ttl_seconds: int = 0) -> None:
         self._ttl = ttl_seconds
 
     async def get_cached(self, chat_id: int) -> Any:
         now = time.monotonic()
-        cached = _settings_cache.get(chat_id)
-        if cached:
-            expires_at, settings = cached
-            if expires_at > now:
-                return settings
+        if self._ttl > 0:
+            cached = _settings_cache.get(chat_id)
+            if cached:
+                expires_at, settings = cached
+                if expires_at > now:
+                    return settings
 
         async with AsyncSessionLocal() as session:
             result = await session.execute(
@@ -59,11 +60,10 @@ class GroupSettingsMiddleware(BaseMiddleware):
                     settings.antiflood_limit,
                     settings.antiflood_interval,
                     settings.antiflood_mute_message,
-                    settings.custom_replies_enabled,
-                    settings.daily_points_enabled,
                 )
 
-        _settings_cache[chat_id] = (now + self._ttl, settings)
+        if self._ttl > 0:
+            _settings_cache[chat_id] = (now + self._ttl, settings)
         return settings
 
     async def __call__(
