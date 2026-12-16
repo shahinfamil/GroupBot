@@ -73,6 +73,8 @@ class GroupSettings(Base):
     lock_polls: Mapped[bool] = mapped_column(Boolean, default=False)
     lock_all: Mapped[bool] = mapped_column(Boolean, default=False)
     lock_locations: Mapped[bool] = mapped_column(Boolean, default=False)
+    lock_music: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    lock_messages: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false") 
 
     # ========== سیستم امتیاز و سطح ==========
     points_enabled: Mapped[bool] = mapped_column(Boolean, default=False)

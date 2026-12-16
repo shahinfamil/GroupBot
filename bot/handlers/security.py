@@ -29,6 +29,7 @@ LOCKS: dict[str, tuple[str, ...]] = {
     "lock_photos": ("عکس", "عکس ها", "عکس‌ها", "photo", "photos"),
     "lock_videos": ("ویدیو", "ویدیوها", "فیلم", "video", "videos"),
     "lock_voices": ("ویس", "ویس ها", "ویس‌ها", "صوتی", "voice", "voices"),
+    "lock_music": ("آهنگ", "اهنگ", "موزیک", "ترک", "music", "audio",),
     "lock_stickers": ("استیکر", "استیکرها", "sticker", "stickers"),
     "lock_gifs": ("گیف", "گیفها", "گیف ها", "gif", "gifs"),
     "lock_documents": ("فایل", "فایلها", "سند", "document", "documents", "file"),
@@ -46,6 +47,7 @@ LABELS = {
     "lock_photos": "عکس",
     "lock_videos": "ویدیو",
     "lock_voices": "ویس",
+    "lock_music": "آهنگ",
     "lock_stickers": "استیکر",
     "lock_gifs": "گیف",
     "lock_documents": "فایل",
@@ -70,7 +72,7 @@ TELEGRAM_NATIVE_LOCKS = {
     "lock_games",
     "lock_inline",
     "lock_reactions",
-    "lock_links",  # فقط preview
+    "lock_links",
 }
 
 
@@ -110,6 +112,7 @@ def snapshot_flags(settings) -> dict[str, bool]:
         "lock_photos": bool(settings.lock_photos),
         "lock_videos": bool(settings.lock_videos),
         "lock_voices": bool(settings.lock_voices),
+        "lock_music": bool(getattr(settings, "lock_music", False)),
         "lock_stickers": bool(settings.lock_stickers),
         "lock_gifs": bool(settings.lock_gifs),
         "lock_documents": bool(settings.lock_documents),
@@ -153,6 +156,7 @@ def build_telegram_permissions(flags: dict[str, bool], *, unlock_all: bool | Non
             can_send_videos=False,
             can_send_video_notes=False,
             can_send_voice_notes=False,
+            can_send_audios=False,
             can_send_polls=False,
             can_send_other_messages=False,
             can_add_web_page_previews=False,
@@ -177,6 +181,7 @@ def build_telegram_permissions(flags: dict[str, bool], *, unlock_all: bool | Non
         can_send_video_notes=not flags.get("lock_videos", False),
         can_send_voice_notes=not flags.get("lock_voices", False),
         can_send_audios=not flags.get("lock_voices", False),
+        can_send_audios=not flags.get("lock_music", False),
         can_send_documents=not flags.get("lock_documents", False),
         can_send_polls=not flags.get("lock_polls", False),
         can_send_other_messages=not other_blocked,
