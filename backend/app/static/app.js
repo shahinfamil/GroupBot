@@ -53,20 +53,23 @@ const categories = {
   ],
   
 locks: [
-    ['lock_all','قفل گروه','بستن ارسال برای اعضای عادی','toggle'],
-    ['lock_links','لینک','پیش‌نمایش + پاک‌کردن متن لینک','toggle'],
-    ['lock_forwards','فوروارد','پاک‌کردن پیام فوروارد','toggle'],
-    ['lock_photos','عکس','قفل عکس','toggle'],
-    ['lock_videos','ویدیو','قفل ویدیو','toggle'],
-    ['lock_voices','ویس','قفل پیام صوتی','toggle'],
-    ['lock_music','آهنگ','قفل موزیک','toggle'],
-    ['lock_gifs','گیف','قفل گیف (استیکر هم در تلگرام بسته می‌شود)','toggle'],
-    ['lock_documents','فایل','قفل فایل','toggle'],
-    ['lock_games','بازی','پاک‌کردن بازی','toggle'],
-    ['lock_inline','لینک','قفل لینک','toggle'],
-    ['lock_reactions','ری‌اکشن','قفل ری‌اکشن','toggle'],
-    ['lock_polls','نظر‌سنجی','قفل نظرسنجی','toggle'],
-    ['lock_locations','لوکیشن','پاک‌کردن لوکیشن','toggle']
+    ['__sec_lock__', 'قفل محتوا', 'محدودیت با مجوز تلگرام — عضو عادی دیگر نمی‌تواند بفرستد', 'section'],
+    ['lock_all', 'قفل گروه', 'بستن ارسال برای اعضای عادی', 'toggle'],
+    ['lock_photos', 'عکس', 'بستن ارسال عکس', 'toggle'],
+    ['lock_videos', 'ویدیو', 'بستن ارسال ویدیو', 'toggle'],
+    ['lock_voices', 'ویس', 'بستن پیام صوتی', 'toggle'],
+    ['lock_music', 'آهنگ', 'بستن موزیک', 'toggle'],
+    ['lock_documents', 'فایل', 'بستن ارسال فایل', 'toggle'],
+    ['lock_gifs', 'گیف', 'بستن گیف (در تلگرام استیکر هم بسته می‌شود)', 'toggle'],
+    ['lock_polls', 'نظر‌سنجی', 'بستن نظرسنجی', 'toggle'],
+    ['lock_reactions', 'ری‌اکشن', 'بستن ری‌اکشن اعضا', 'toggle'],
+    ['lock_inline', 'اینلاین', 'بستن پیام اینلاین', 'toggle'],
+
+    ['__sec_delete__', 'پاک‌کردن محتوا', 'تلگرام مجوز جدا ندارد — ربات پیام را پاک می‌کند', 'section'],
+    ['lock_links', 'لینک', 'پاک‌کردن متن لینک + بستن پیش‌نمایش', 'toggle'],
+    ['lock_forwards', 'فوروارد', 'پاک‌کردن پیام فورواردشده', 'toggle'],
+    ['lock_locations', 'لوکیشن', 'پاک‌کردن موقعیت مکانی', 'toggle'],
+    ['lock_games', 'بازی', 'پاک‌کردن بازی تلگرامی', 'toggle'],
   ],
 
   warnings: [
@@ -148,6 +151,12 @@ function renderCategory(category,s){
   const grid=document.querySelector('#settings-content .settings-grid');
   grid.innerHTML=items.map(([key,label,description,type,options])=>{
     const value=s[key];
+    if(type==='section'){
+      return `<div class="settings-section-title wide">
+        <strong>${label}</strong>
+        <p>${description||''}</p>
+      </div>`;
+    }
     if(type==='toggle')return `<div class="setting-card toggle-card"><div><strong>${label}</strong><p>${description}</p></div><label class="switch"><input name="${key}" type="checkbox" ${value?'checked':''}><span></span></label></div>`;
     if(type==='textarea')return `<div class="setting-card wide"><label><strong>${label}</strong><p>${description}</p><textarea name="${key}" rows="4">${escapeHtml(value||'')}</textarea></label></div>`;
     if(type==='select')return `<div class="setting-card"><label><strong>${label}</strong><p>${description}</p><select name="${key}">${options.map(([v,l])=>`<option value="${v}" ${value===v?'selected':''}>${l}</option>`).join('')}</select></label></div>`;
