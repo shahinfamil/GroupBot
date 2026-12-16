@@ -66,8 +66,9 @@ async def message_matches_custom_reply(message: Message, bot: Bot) -> bool:
     for rule in rules:
         triggers = str(rule.get("triggers", "") or "")
         reply = str(rule.get("reply", "") or "").strip()
+        reaction = str(rule.get("reaction", "") or "").strip()
         require_reply = bool(rule.get("require_reply", False))
-        if not reply or not triggers:
+        if not triggers or (not reply and not reaction):
             continue
 
         matched = custom_trigger_matches(triggers, text, prefix_match)
@@ -103,7 +104,7 @@ async def apply_custom_reply(message: Message, bot: Bot) -> bool:
         reaction = str(rule.get("reaction", "") or "").strip()
         require_reply = bool(rule.get("require_reply", False))
 
-        if not reply or not triggers:
+        if not triggers or (not reply and not reaction):
             continue
 
         matched = custom_trigger_matches(triggers, text, prefix_match)
@@ -135,6 +136,9 @@ async def apply_custom_reply(message: Message, bot: Bot) -> bool:
                 )
         except Exception:
             pass
+
+        if not reply:
+            return True
 
         tag_reply = reply
         async with AsyncSessionLocal() as session:
