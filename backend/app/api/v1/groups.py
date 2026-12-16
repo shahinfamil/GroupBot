@@ -31,6 +31,7 @@ class GroupSettingsUpdate(BaseModel):
     lock_photos: Optional[bool] = None
     lock_videos: Optional[bool] = None
     lock_voices: Optional[bool] = None
+    lock_music: Optional[bool] = None
     lock_stickers: Optional[bool] = None
     lock_gifs: Optional[bool] = None
     lock_documents: Optional[bool] = None
@@ -165,6 +166,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "lock_photos": s.lock_photos,
             "lock_videos": s.lock_videos,
             "lock_voices": s.lock_voices,
+            "lock_music": s.lock_music,
             "lock_stickers": s.lock_stickers,
             "lock_gifs": s.lock_gifs,
             "lock_documents": s.lock_documents,
