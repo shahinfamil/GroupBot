@@ -23,7 +23,7 @@ def normalize(text: str) -> str:
     return text.replace("‌", " ").strip()
 
 
-LOCKS = {
+LOCKS: dict[str, tuple[str, ...]] = {
     "lock_links": ("لینک", "لینک ها", "لینک‌ها", "link", "links"),
     "lock_forwards": ("فوروارد", "فورواردها", "forward", "forwards"),
     "lock_photos": ("عکس", "عکس ها", "عکس‌ها", "photo", "photos"),
@@ -40,28 +40,58 @@ LOCKS = {
     "lock_all": ("گروه", "کل گروه", "همه", "group", "all"),
 }
 
+LABELS = {
+    "lock_links": "لینک",
+    "lock_forwards": "فوروارد",
+    "lock_photos": "عکس",
+    "lock_videos": "ویدیو",
+    "lock_voices": "ویس",
+    "lock_stickers": "استیکر",
+    "lock_gifs": "گیف",
+    "lock_documents": "فایل",
+    "lock_games": "بازی",
+    "lock_inline": "اینلاین",
+    "lock_reactions": "ری‌اکشن",
+    "lock_polls": "نظر‌سنجی",
+    "lock_locations": "لوکیشن",
+    "lock_all": "گروه",
+}
 
-def parse_lock(text: str):
+# قفل‌هایی که تلگرام با Permissions مستقیم پشتیبانی می‌کند
+TELEGRAM_NATIVE_LOCKS = {
+    "lock_all",
+    "lock_photos",
+    "lock_videos",
+    "lock_voices",
+    "lock_documents",
+    "lock_polls",
+    "lock_stickers",
+    "lock_gifs",
+    "lock_games",
+    "lock_inline",
+    "lock_reactions",
+    "lock_links",  # فقط preview
+}
+
+
+def parse_lock(text: str) -> tuple[str | None, bool]:
     value = normalize(text)
 
     for close in ("قفل ", "بستن ", "lock ", "close ", "disable "):
         if value.startswith(close):
             target = normalize(value[len(close):])
-            unlock = False
-            break
-    else:
-        unlock = True
-        target = None
-        for open_prefix in ("باز کردن ", "بازکردن ", "باز ", "unlock ", "open ", "enable "):
-            if value.startswith(open_prefix):
-                target = normalize(value[len(open_prefix):])
-                break
-        if target is None:
+            for field, aliases in LOCKS.items():
+                if target in {normalize(a) for a in aliases}:
+                    return field, False
             return None, False
 
-    for field, aliases in LOCKS.items():
-        if target in {normalize(alias) for alias in aliases}:
-            return field, unlock
+    for open_prefix in ("باز کردن ", "بازکردن ", "باز ", "unlock ", "open ", "enable "):
+        if value.startswith(open_prefix):
+            target = normalize(value[len(open_prefix):])
+            for field, aliases in LOCKS.items():
+                if target in {normalize(a) for a in aliases}:
+                    return field, True
+            return None, False
 
     return None, False
 
@@ -74,7 +104,27 @@ class IsLockCommand(Filter):
         return field is not None
 
 
-def build_permissions(flags: dict, unlock_all: bool | None = None) -> ChatPermissions:
+def snapshot_flags(settings) -> dict[str, bool]:
+    return {
+        "lock_all": bool(settings.lock_all),
+        "lock_photos": bool(settings.lock_photos),
+        "lock_videos": bool(settings.lock_videos),
+        "lock_voices": bool(settings.lock_voices),
+        "lock_stickers": bool(settings.lock_stickers),
+        "lock_gifs": bool(settings.lock_gifs),
+        "lock_documents": bool(settings.lock_documents),
+        "lock_links": bool(settings.lock_links),
+        "lock_forwards": bool(settings.lock_forwards),
+        "lock_polls": bool(settings.lock_polls),
+        "lock_locations": bool(settings.lock_locations),
+        "lock_games": bool(settings.lock_games),
+        "lock_inline": bool(settings.lock_inline),
+        "lock_reactions": bool(settings.lock_reactions),
+    }
+
+
+def build_telegram_permissions(flags: dict[str, bool], *, unlock_all: bool | None = None) -> ChatPermissions:
+    """معادل صفحه Permissions گروه در تلگرام."""
     if unlock_all is True:
         return ChatPermissions(
             can_send_messages=True,
@@ -88,6 +138,10 @@ def build_permissions(flags: dict, unlock_all: bool | None = None) -> ChatPermis
             can_send_other_messages=True,
             can_add_web_page_previews=True,
             can_react_to_messages=True,
+            can_invite_users=True,
+            can_pin_messages=False,
+            can_change_info=False,
+            can_manage_topics=False,
         )
 
     if unlock_all is False or flags.get("lock_all"):
@@ -103,9 +157,13 @@ def build_permissions(flags: dict, unlock_all: bool | None = None) -> ChatPermis
             can_send_other_messages=False,
             can_add_web_page_previews=False,
             can_react_to_messages=not flags.get("lock_reactions", False),
+            can_invite_users=False,
+            can_pin_messages=False,
+            can_change_info=False,
+            can_manage_topics=False,
         )
 
-    other_ok = not (
+    other_blocked = (
         flags.get("lock_stickers")
         or flags.get("lock_gifs")
         or flags.get("lock_games")
@@ -121,16 +179,17 @@ def build_permissions(flags: dict, unlock_all: bool | None = None) -> ChatPermis
         can_send_audios=not flags.get("lock_voices", False),
         can_send_documents=not flags.get("lock_documents", False),
         can_send_polls=not flags.get("lock_polls", False),
-        can_send_other_messages=other_ok,
+        can_send_other_messages=not other_blocked,
         can_add_web_page_previews=not flags.get("lock_links", False),
         can_react_to_messages=not flags.get("lock_reactions", False),
+        can_invite_users=True,
+        can_pin_messages=False,
+        can_change_info=False,
+        can_manage_topics=False,
     )
 
 
-@router.message(
-    F.chat.type.in_({"group", "supergroup"}),
-    IsLockCommand(),
-)
+@router.message(F.chat.type.in_({"group", "supergroup"}), IsLockCommand())
 async def lock_command(message: Message, bot: Bot):
     if not message.from_user:
         return
@@ -140,12 +199,12 @@ async def lock_command(message: Message, bot: Bot):
         return
 
     try:
-        sender = await bot.get_chat_member(message.chat.id, message.from_user.id)
+        member = await bot.get_chat_member(message.chat.id, message.from_user.id)
     except Exception:
         return
 
-    if sender.status not in ("creator", "administrator"):
-        await message.reply("فقط ادمین‌ها و صاحب گروه می‌توانند قفل‌ها را تغییر دهند.")
+    if member.status not in ("creator", "administrator"):
+        await message.reply("فقط ادمین‌ها می‌توانند قفل‌ها را تغییر دهند.")
         return
 
     async with AsyncSessionLocal() as session:
@@ -164,61 +223,57 @@ async def lock_command(message: Message, bot: Bot):
 
         setattr(group.settings, field, not unlock)
         await session.flush()
-
-        s = group.settings
-        flags = {
-            "lock_all": bool(s.lock_all),
-            "lock_photos": bool(s.lock_photos),
-            "lock_videos": bool(s.lock_videos),
-            "lock_voices": bool(s.lock_voices),
-            "lock_stickers": bool(s.lock_stickers),
-            "lock_gifs": bool(s.lock_gifs),
-            "lock_documents": bool(s.lock_documents),
-            "lock_links": bool(s.lock_links),
-            "lock_forwards": bool(s.lock_forwards),
-            "lock_polls": bool(s.lock_polls),
-            "lock_locations": bool(s.lock_locations),
-            "lock_games": bool(s.lock_games),
-            "lock_inline": bool(s.lock_inline),
-            "lock_reactions": bool(s.lock_reactions),
-        }
+        flags = snapshot_flags(group.settings)
         await session.commit()
 
     clear_settings_cache(message.chat.id)
-    logger.info("LOCK chat=%s field=%s unlock=%s flags=%s", message.chat.id, field, unlock, flags)
+    label = LABELS.get(field, field)
 
-    labels = {
-        "lock_links": "لینک",
-        "lock_forwards": "فوروارد",
-        "lock_photos": "عکس",
-        "lock_videos": "ویدیو",
-        "lock_voices": "ویس",
-        "lock_stickers": "استیکر",
-        "lock_gifs": "گیف",
-        "lock_documents": "فایل",
-        "lock_games": "بازی",
-        "lock_inline": "اینلاین",
-        "lock_reactions": "ری‌اکشن",
-        "lock_polls": "نظر‌سنجی",
-        "lock_locations": "لوکیشن",
-        "lock_all": "گروه",
-    }
-    label = labels.get(field, field)
+    # همیشه کل Permissions را از روی همه فلگ‌ها می‌سازیم
+    permissions = build_telegram_permissions(
+        flags,
+        unlock_all=unlock if field == "lock_all" else None,
+    )
 
     try:
-        if field == "lock_all":
-            permissions = build_permissions(flags, unlock_all=unlock)
-        else:
-            permissions = build_permissions(flags, unlock_all=None)
-
         await bot.set_chat_permissions(message.chat.id, permissions=permissions)
-        await message.reply(
-            f"{'🔓' if unlock else '🔒'} قفل {label} "
-            f"{'باز شد' if unlock else 'فعال شد'}."
-        )
     except Exception as exc:
-        logger.exception("set_chat_permissions failed")
+        logger.exception("set_chat_permissions failed chat=%s", message.chat.id)
         await message.reply(
-            f"{'🔓' if unlock else '🔒'} قفل {label} در تنظیمات ذخیره شد "
-            f"(اعمال مجوز تلگرام: {exc})."
+            f"{'🔓' if unlock else '🔒'} قفل {label} در دیتابیس ذخیره شد، "
+            f"ولی تلگرام مجوز را اعمال نکرد.\n"
+            f"ربات باید ادمین باشد و دسترسی Ban users / Restrict members داشته باشد.\n"
+            f"<code>{exc}</code>",
+            parse_mode="HTML",
         )
+        return
+
+    # تأیید از خود تلگرام
+    try:
+        chat = await bot.get_chat(message.chat.id)
+        p = chat.permissions
+        verify = (
+            f"\n\nوضعیت مجوز گروه:\n"
+            f"• پیام: {getattr(p, 'can_send_messages', None)}\n"
+            f"• عکس: {getattr(p, 'can_send_photos', None)}\n"
+            f"• ویدیو: {getattr(p, 'can_send_videos', None)}\n"
+            f"• فایل: {getattr(p, 'can_send_documents', None)}\n"
+            f"• ویس: {getattr(p, 'can_send_voice_notes', None)}\n"
+            f"• سایر (استیکر/گیف/...): {getattr(p, 'can_send_other_messages', None)}\n"
+            f"• ری‌اکشن: {getattr(p, 'can_react_to_messages', None)}\n"
+            f"• پیش‌نمایش لینک: {getattr(p, 'can_add_web_page_previews', None)}"
+        )
+    except Exception:
+        verify = ""
+
+    note = ""
+    if field in ("lock_forwards", "lock_locations"):
+        note = "\n(این مورد با مجوز تلگرام کامل بسته نمی‌شود؛ ربات پیام را پاک می‌کند.)"
+    elif field == "lock_links":
+        note = "\n(تلگرام فقط پیش‌نمایش لینک را می‌بندد؛ خود متن لینک در صورت نیاز پاک می‌شود.)"
+
+    await message.reply(
+        f"{'🔓' if unlock else '🔒'} قفل {label} "
+        f"{'باز شد' if unlock else 'فعال شد'}."
+        f"{note}{verify}"
+    )

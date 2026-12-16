@@ -1,3 +1,4 @@
+import logging
 import re
 import time
 from collections import defaultdict
@@ -7,14 +8,16 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import ChatPermissions, Message, TelegramObject
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from backend.app.db.session import AsyncSessionLocal
+from backend.app.models.group import Group
 from backend.app.models.member import GroupMember
 from backend.app.models.moderation import ModerationLog
-from bot.services.template import persian_datetime, to_persian_digits
 
+logger = logging.getLogger(__name__)
 
-_message_times = defaultdict(list)
+_message_times: dict[tuple[int, int], list[float]] = defaultdict(list)
 _antiflood_muted_until: dict[tuple[int, int], float] = {}
 
 
@@ -22,6 +25,96 @@ def clear_antiflood_member_state(chat_id: int, user_id: int) -> None:
     key = (chat_id, user_id)
     _antiflood_muted_until.pop(key, None)
     _message_times.pop(key, None)
+
+
+async def load_flags(chat_id: int) -> dict:
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(Group)
+            .options(selectinload(Group.settings))
+            .where(Group.chat_id == chat_id)
+        )
+        group = result.scalar_one_or_none()
+        if not group or not group.settings:
+            return {}
+        s = group.settings
+        return {
+            "lock_all": bool(s.lock_all),
+            "lock_photos": bool(s.lock_photos),
+            "lock_videos": bool(s.lock_videos),
+            "lock_voices": bool(s.lock_voices),
+            "lock_stickers": bool(s.lock_stickers),
+            "lock_gifs": bool(s.lock_gifs),
+            "lock_documents": bool(s.lock_documents),
+            "lock_links": bool(s.lock_links),
+            "lock_forwards": bool(s.lock_forwards),
+            "lock_polls": bool(s.lock_polls),
+            "lock_locations": bool(s.lock_locations),
+            "lock_games": bool(s.lock_games),
+            "lock_inline": bool(s.lock_inline),
+            "antiflood_enabled": bool(s.antiflood_enabled),
+            "antiflood_limit": int(s.antiflood_limit or 5),
+            "antiflood_interval": int(s.antiflood_interval or 10),
+            "antiflood_mute_message": s.antiflood_mute_message or "",
+        }
+
+
+def should_delete_message(event: Message, flags: dict) -> bool:
+    if not flags:
+        return False
+    if flags.get("lock_all"):
+        return True
+
+    # پشتیبان مدیا (اگر Permissions اعمال نشده باشد)
+    if flags.get("lock_photos") and (
+        event.photo
+        or (event.document and (event.document.mime_type or "").startswith("image/"))
+    ):
+        return True
+    if flags.get("lock_videos") and (
+        event.video
+        or event.video_note
+        or (event.document and (event.document.mime_type or "").startswith("video/"))
+    ):
+        return True
+    if flags.get("lock_voices") and (event.voice or event.audio):
+        return True
+    if flags.get("lock_stickers") and event.sticker:
+        return True
+    if flags.get("lock_gifs") and event.animation:
+        return True
+    if flags.get("lock_documents") and event.document:
+        return True
+    if flags.get("lock_polls") and event.poll:
+        return True
+    if flags.get("lock_games") and event.game:
+        return True
+    if flags.get("lock_inline") and event.via_bot:
+        return True
+
+    # چیزهایی که تلگرام کامل قفل نمی‌کند
+    if flags.get("lock_forwards") and (
+        event.forward_origin or event.forward_from_chat or event.forward_from
+    ):
+        return True
+    if flags.get("lock_locations") and (event.location or event.venue):
+        return True
+    if flags.get("lock_links"):
+        text = (event.text or event.caption or "").lower()
+        entities = list(event.entities or []) + list(event.caption_entities or [])
+        if any(getattr(e, "type", None) in ("url", "text_link") for e in entities):
+            return True
+        patterns = (
+            r"https?://",
+            r"t\.me/",
+            r"telegram\.me/",
+            r"www\.",
+            r"(?<![\w@])(?:[a-z0-9\-]+\.)+(?:com|net|org|ir|io|me|info|co|tv|app)(?![\w])",
+        )
+        if any(re.search(p, text, re.I) for p in patterns):
+            return True
+
+    return False
 
 
 class EnforceMiddleware(BaseMiddleware):
@@ -33,99 +126,30 @@ class EnforceMiddleware(BaseMiddleware):
     ) -> Any:
         if not isinstance(event, Message):
             return await handler(event, data)
-
         if event.chat.type not in ("group", "supergroup"):
             return await handler(event, data)
-
         if not event.from_user or event.from_user.is_bot:
             return await handler(event, data)
 
-        settings = data.get("group_settings")
-        if not settings:
-            return await handler(event, data)
-
         bot = data["bot"]
+        flags = await load_flags(event.chat.id)
 
-        is_privileged = False
-        try:
-            sender = await bot.get_chat_member(event.chat.id, event.from_user.id)
-            is_privileged = sender.status in ("creator", "administrator")
-        except Exception:
-            pass
+        # دستورات قفل را پاک نکن
+        if event.text:
+            t = event.text.strip().lower()
+            if t.startswith(("قفل ", "باز کردن ", "بازکردن ", "باز ", "lock ", "unlock ")):
+                return await handler(event, data)
 
-        text = event.text or event.caption or ""
-        should_delete = bool(getattr(settings, "lock_all", False))
-
-        # عکس (شامل ارسال به‌صورت فایل تصویری)
-        if getattr(settings, "lock_photos", False):
-            if event.photo:
-                should_delete = True
-            elif event.document and (event.document.mime_type or "").startswith("image/"):
-                should_delete = True
-
-        if getattr(settings, "lock_videos", False):
-            if event.video or event.video_note:
-                should_delete = True
-            elif event.document and (event.document.mime_type or "").startswith("video/"):
-                should_delete = True
-
-        if getattr(settings, "lock_voices", False) and (event.voice or event.audio):
-            should_delete = True
-
-        if getattr(settings, "lock_stickers", False) and event.sticker:
-            should_delete = True
-
-        if getattr(settings, "lock_gifs", False) and event.animation:
-            should_delete = True
-
-        if getattr(settings, "lock_documents", False) and event.document:
-            should_delete = True
-
-        if getattr(settings, "lock_links", False):
-            entities = list(event.entities or []) + list(event.caption_entities or [])
-            link_patterns = (
-                r"https?://",
-                r"t\.me/",
-                r"telegram\.me/",
-                r"www\.",
-                r"(?<![\w@])(?:[a-z0-9\-]+\.)+(?:com|net|org|ir|io|me|info|co|tv|app)(?![\w])",
-            )
-            lower_text = text.lower()
-            if any(getattr(e, "type", None) in ("url", "text_link") for e in entities) or any(
-                re.search(p, lower_text, re.IGNORECASE) for p in link_patterns
-            ):
-                should_delete = True
-
-        if getattr(settings, "lock_forwards", False) and (
-            event.forward_origin or event.forward_from_chat or event.forward_from
-        ):
-            should_delete = True
-
-        if getattr(settings, "lock_polls", False) and event.poll:
-            should_delete = True
-
-        if getattr(settings, "lock_locations", False) and (event.location or event.venue):
-            should_delete = True
-
-        if getattr(settings, "lock_games", False) and event.game:
-            should_delete = True
-
-        if getattr(settings, "lock_inline", False) and event.via_bot:
-            should_delete = True
-
-        if is_privileged:
-            should_delete = False
-
-        if should_delete:
+        if should_delete_message(event, flags):
             try:
                 await event.delete()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("delete failed chat=%s err=%s", event.chat.id, exc)
             return None
 
-        if getattr(settings, "antiflood_enabled", False) and not is_privileged:
-            limit = max(2, int(getattr(settings, "antiflood_limit", 5) or 5))
-            interval = max(2, int(getattr(settings, "antiflood_interval", 10) or 10))
+        if flags.get("antiflood_enabled"):
+            limit = max(2, int(flags.get("antiflood_limit") or 5))
+            interval = max(2, int(flags.get("antiflood_interval") or 10))
             now = time.monotonic()
             key = (event.chat.id, event.from_user.id)
 
@@ -136,22 +160,20 @@ class EnforceMiddleware(BaseMiddleware):
                     pass
                 return None
 
-            timestamps = _message_times[key]
-            timestamps[:] = [stamp for stamp in timestamps if now - stamp <= interval]
-            timestamps.append(now)
+            stamps = _message_times[key]
+            stamps[:] = [x for x in stamps if now - x <= interval]
+            stamps.append(now)
 
-            if len(timestamps) >= limit:
+            if len(stamps) >= limit:
                 muted_until = datetime.now(timezone.utc) + timedelta(minutes=60)
                 _antiflood_muted_until[key] = now + 3600
-
                 try:
                     await bot.restrict_chat_member(
-                        chat_id=event.chat.id,
-                        user_id=event.from_user.id,
+                        event.chat.id,
+                        event.from_user.id,
                         permissions=ChatPermissions(can_send_messages=False),
                         until_date=muted_until,
                     )
-
                     async with AsyncSessionLocal() as session:
                         result = await session.execute(
                             select(GroupMember).where(
@@ -163,7 +185,6 @@ class EnforceMiddleware(BaseMiddleware):
                         if member:
                             member.status = "muted"
                             member.muted_until = muted_until
-                            member.warn_reset_at = muted_until
                             session.add(
                                 ModerationLog(
                                     group_chat_id=event.chat.id,
@@ -175,26 +196,9 @@ class EnforceMiddleware(BaseMiddleware):
                                 )
                             )
                             await session.commit()
-
-                    template = getattr(settings, "antiflood_mute_message", None)
-                    mention = event.from_user.mention_html()
-                    text_template = template or (
-                        "کاربر ({mention}) به‌خاطر تکرار پیام‌ها به مدت {duration} سکوت شد."
-                    )
-                    try:
-                        notify_text = text_template.format(
-                            mention=mention,
-                            reason="فلود پیام",
-                            duration="۶۰ دقیقه",
-                            duration_minutes="60",
-                        )
-                    except (KeyError, ValueError):
-                        notify_text = text_template.replace("{mention}", mention)
-                    await event.reply(notify_text, parse_mode="HTML")
                 except Exception:
                     pass
-
-                timestamps.clear()
+                stamps.clear()
                 return None
 
         return await handler(event, data)

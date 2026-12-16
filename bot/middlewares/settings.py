@@ -27,10 +27,8 @@ class GroupSettingsMiddleware(BaseMiddleware):
         now = time.monotonic()
         if self._ttl > 0:
             cached = _settings_cache.get(chat_id)
-            if cached:
-                expires_at, settings = cached
-                if expires_at > now:
-                    return settings
+            if cached and cached[0] > now:
+                return cached[1]
 
         async with AsyncSessionLocal() as session:
             result = await session.execute(
@@ -73,7 +71,6 @@ class GroupSettingsMiddleware(BaseMiddleware):
         data: dict[str, Any],
     ) -> Any:
         chat = getattr(event, "chat", None)
-        chat_type = getattr(chat, "type", None)
-        if chat and chat_type in ("group", "supergroup"):
+        if chat and getattr(chat, "type", None) in ("group", "supergroup"):
             data["group_settings"] = await self.get_cached(chat.id)
         return await handler(event, data)

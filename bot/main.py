@@ -26,7 +26,7 @@ async def main():
     from bot.middlewares.settings import GroupSettingsMiddleware
     from bot.middlewares.enforce import EnforceMiddleware
 
-    dp.message.middleware(GroupSettingsMiddleware(ttl_seconds=30))
+    dp.message.middleware(GroupSettingsMiddleware(ttl_seconds=0))
     dp.message.middleware(EnforceMiddleware())
 
     dp.include_router(main_router)
