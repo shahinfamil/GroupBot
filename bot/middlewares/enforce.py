@@ -77,7 +77,9 @@ def should_delete_message(event: Message, flags: dict) -> bool:
         or (event.document and (event.document.mime_type or "").startswith("video/"))
     ):
         return True
-    if flags.get("lock_voices") and (event.voice or event.audio):
+    if flags.get("lock_voices") and event.voice:
+        return True
+    if flags.get("lock_music") and event.audio:
         return True
     if flags.get("lock_stickers") and event.sticker:
         return True
