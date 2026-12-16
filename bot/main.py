@@ -24,9 +24,10 @@ async def main():
     dp = Dispatcher(storage=MemoryStorage())
 
     from bot.middlewares.settings import GroupSettingsMiddleware
-    from bot.middlewares.enforce import EnforceMiddleware
+    from bot.middlewares.enforce import AntiFloodMiddleware, EnforceMiddleware
 
     dp.message.middleware(GroupSettingsMiddleware(ttl_seconds=0))
+    dp.message.middleware(AntiFloodMiddleware())
     dp.message.outer_middleware(EnforceMiddleware())
 
     dp.include_router(main_router)

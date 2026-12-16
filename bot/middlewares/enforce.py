@@ -181,8 +181,8 @@ class EnforceMiddleware(BaseMiddleware):
         if not event.from_user or event.from_user.is_bot:
             return await handler(event, data)
 
-        bot = data["bot"]
         flags = await load_flags(event.chat.id)
+        data["group_enforcement_flags"] = flags
 
         # لاگ تشخیص برای قفل‌های bot-only
         is_loc = event.location is not None or event.venue is not None
@@ -229,58 +229,106 @@ class EnforceMiddleware(BaseMiddleware):
                 )
             return None
 
-        if flags.get("antiflood_enabled"):
-            limit = max(2, int(flags.get("antiflood_limit") or 5))
-            interval = max(2, int(flags.get("antiflood_interval") or 10))
-            now = time.monotonic()
-            key = (event.chat.id, event.from_user.id)
+        return await handler(event, data)
 
-            if _antiflood_muted_until.get(key, 0) > now:
-                try:
-                    await event.delete()
-                except Exception:
-                    pass
-                return None
 
-            stamps = _message_times[key]
-            stamps[:] = [x for x in stamps if now - x <= interval]
-            stamps.append(now)
+class AntiFloodMiddleware(BaseMiddleware):
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        # Keep anti-flood in inner middleware: it should only count messages
+        # that reach a handler, not every update newly exposed by outer locks.
+        if (
+            not isinstance(event, Message)
+            or event.chat.type not in ("group", "supergroup")
+            or not event.from_user
+            or event.from_user.is_bot
+        ):
+            return await handler(event, data)
 
-            if len(stamps) >= limit:
-                muted_until = datetime.now(timezone.utc) + timedelta(minutes=60)
-                _antiflood_muted_until[key] = now + 3600
-                try:
-                    await bot.restrict_chat_member(
-                        event.chat.id,
-                        event.from_user.id,
-                        permissions=ChatPermissions(can_send_messages=False),
-                        until_date=muted_until,
+        if event.text and event.text.strip().lower().startswith(
+            ("قفل ", "باز کردن ", "بازکردن ", "باز ", "lock ", "unlock ")
+        ):
+            return await handler(event, data)
+
+        flags = data.get("group_enforcement_flags")
+        if flags is None:
+            flags = await load_flags(event.chat.id)
+
+        if not flags.get("antiflood_enabled"):
+            return await handler(event, data)
+
+        bot = data["bot"]
+        limit = max(2, int(flags.get("antiflood_limit") or 5))
+        interval = max(2, int(flags.get("antiflood_interval") or 10))
+        now = time.monotonic()
+        key = (event.chat.id, event.from_user.id)
+
+        if _antiflood_muted_until.get(key, 0) > now:
+            try:
+                await event.delete()
+            except Exception:
+                pass
+            return None
+
+        stamps = _message_times[key]
+        stamps[:] = [x for x in stamps if now - x <= interval]
+        stamps.append(now)
+
+        if len(stamps) >= limit:
+            muted_until = datetime.now(timezone.utc) + timedelta(minutes=60)
+            try:
+                await bot.restrict_chat_member(
+                    event.chat.id,
+                    event.from_user.id,
+                    permissions=ChatPermissions(can_send_messages=False),
+                    until_date=muted_until,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "ANTIFLOOD_MUTE fail chat=%s user=%s err=%s",
+                    event.chat.id,
+                    event.from_user.id,
+                    exc,
+                )
+                stamps.clear()
+                return await handler(event, data)
+
+            # Only locally delete follow-up messages after Telegram confirmed the mute.
+            _antiflood_muted_until[key] = now + 3600
+            try:
+                async with AsyncSessionLocal() as session:
+                    result = await session.execute(
+                        select(GroupMember).where(
+                            GroupMember.group_chat_id == event.chat.id,
+                            GroupMember.user_telegram_id == event.from_user.id,
+                        )
                     )
-                    async with AsyncSessionLocal() as session:
-                        result = await session.execute(
-                            select(GroupMember).where(
-                                GroupMember.group_chat_id == event.chat.id,
-                                GroupMember.user_telegram_id == event.from_user.id,
+                    member = result.scalar_one_or_none()
+                    if member:
+                        member.status = "muted"
+                        member.muted_until = muted_until
+                        session.add(
+                            ModerationLog(
+                                group_chat_id=event.chat.id,
+                                user_telegram_id=event.from_user.id,
+                                admin_telegram_id=0,
+                                action="mute",
+                                reason="فلود پیام",
+                                details="60 minutes",
                             )
                         )
-                        member = result.scalar_one_or_none()
-                        if member:
-                            member.status = "muted"
-                            member.muted_until = muted_until
-                            session.add(
-                                ModerationLog(
-                                    group_chat_id=event.chat.id,
-                                    user_telegram_id=event.from_user.id,
-                                    admin_telegram_id=0,
-                                    action="mute",
-                                    reason="فلود پیام",
-                                    details="60 minutes",
-                                )
-                            )
-                            await session.commit()
-                except Exception:
-                    pass
-                stamps.clear()
-                return None
+                        await session.commit()
+            except Exception:
+                logger.exception(
+                    "ANTIFLOOD_LOG fail chat=%s user=%s",
+                    event.chat.id,
+                    event.from_user.id,
+                )
+            stamps.clear()
+            return None
 
         return await handler(event, data)
