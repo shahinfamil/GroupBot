@@ -37,7 +37,6 @@ class GroupSettings(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), unique=True)
-
     # ========== خوش‌آمدگویی ==========
     welcome_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     welcome_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

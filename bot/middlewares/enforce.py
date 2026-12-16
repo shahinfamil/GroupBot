@@ -27,6 +27,35 @@ def clear_antiflood_member_state(chat_id: int, user_id: int) -> None:
     _message_times.pop(key, None)
 
 
+def parse_id_set(raw: str | None) -> set[int]:
+    ids: set[int] = set()
+    if not raw:
+        return ids
+    for part in re.split(r"[\s,،;]+", str(raw).strip()):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            ids.add(int(part))
+        except ValueError:
+            continue
+    return ids
+
+
+def is_forwarded(event: Message) -> bool:
+    if getattr(event, "forward_origin", None) is not None:
+        return True
+    if getattr(event, "forward_from", None) is not None:
+        return True
+    if getattr(event, "forward_from_chat", None) is not None:
+        return True
+    if getattr(event, "forward_date", None) is not None:
+        return True
+    if getattr(event, "is_automatic_forward", False):
+        return True
+    return False
+
+
 async def load_flags(chat_id: int) -> dict:
     async with AsyncSessionLocal() as session:
         result = await session.execute(
@@ -36,6 +65,7 @@ async def load_flags(chat_id: int) -> dict:
         )
         group = result.scalar_one_or_none()
         if not group or not group.settings:
+            logger.warning("enforce: no group/settings for chat_id=%s", chat_id)
             return {}
         s = group.settings
         return {
@@ -49,9 +79,11 @@ async def load_flags(chat_id: int) -> dict:
             "lock_links": bool(s.lock_links),
             "lock_forwards": bool(s.lock_forwards),
             "lock_polls": bool(s.lock_polls),
+            "lock_ids": bool(s.lock_ids),
             "lock_locations": bool(s.lock_locations),
             "lock_games": bool(s.lock_games),
             "lock_inline": bool(s.lock_inline),
+            "content_delete_exempt_ids": getattr(s, "content_delete_exempt_ids", None) or "",
             "antiflood_enabled": bool(s.antiflood_enabled),
             "antiflood_limit": int(s.antiflood_limit or 5),
             "antiflood_interval": int(s.antiflood_interval or 10),
@@ -66,7 +98,6 @@ def should_delete_message(event: Message, flags: dict) -> bool:
     if flags.get("lock_all"):
         return True
 
-    # پشتیبان مدیا (اگر Permissions اعمال نشده باشد)
     if flags.get("lock_photos") and (
         event.photo
         or (event.document and (event.document.mime_type or "").startswith("image/"))
@@ -101,16 +132,14 @@ def should_delete_message(event: Message, flags: dict) -> bool:
     if flags.get("lock_inline") and event.via_bot:
         return True
 
-    # فقط ربات — فیلد جدا، بدون Permissions کامل
-    if flags.get("lock_forwards") and (
-        event.forward_origin or event.forward_from_chat or event.forward_from
-    ):
+    # —— پاک‌کردن محتوا ——
+    if flags.get("lock_forwards") and is_forwarded(event):
         return True
 
     if flags.get("lock_locations") and (event.location or event.venue):
         return True
 
-    if flags.get("lock_games") and event.game:
+    if flags.get("lock_games") and (event.game or event.dice):
         return True
 
     if flags.get("lock_links"):
@@ -126,6 +155,11 @@ def should_delete_message(event: Message, flags: dict) -> bool:
             r"(?<![\w@])(?:[a-z0-9\-]+\.)+(?:com|net|org|ir|io|me|info|co|tv|app)(?![\w])",
         )
         if any(re.search(p, text, re.I) for p in patterns):
+            return True
+    
+    if flags.get("lock_ids"):
+        text = event.text or event.caption or ""
+        if re.search(r"(?<!\d)\d{5,15}(?!\d)", text):
             return True
 
     return False
@@ -153,11 +187,28 @@ class EnforceMiddleware(BaseMiddleware):
             if t.startswith(("قفل ", "باز کردن ", "بازکردن ", "باز ", "lock ", "unlock ")):
                 return await handler(event, data)
 
+        exempt = parse_id_set(flags.get("content_delete_exempt_ids"))
+        if event.from_user.id in exempt:
+            return await handler(event, data)
+
         if should_delete_message(event, flags):
             try:
                 await event.delete()
+                logger.info(
+                    "CONTENT_DELETE ok chat=%s user=%s fwd=%s loc=%s game=%s",
+                    event.chat.id,
+                    event.from_user.id,
+                    is_forwarded(event),
+                    bool(event.location or event.venue),
+                    bool(event.game or event.dice),
+                )
             except Exception as exc:
-                logger.warning("delete failed chat=%s err=%s", event.chat.id, exc)
+                logger.warning(
+                    "CONTENT_DELETE fail chat=%s user=%s err=%s",
+                    event.chat.id,
+                    event.from_user.id,
+                    exc,
+                )
             return None
 
         if flags.get("antiflood_enabled"):

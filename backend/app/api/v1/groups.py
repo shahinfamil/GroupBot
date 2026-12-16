@@ -22,6 +22,7 @@ class GroupSettingsUpdate(BaseModel):
     welcome_delete_after: Optional[int] = Field(default=None, ge=0, le=86400)
     goodbye_enabled: Optional[bool] = None
     goodbye_message: Optional[str] = None
+    lock_ids: Optional[bool] = None
     antispam_enabled: Optional[bool] = None
     antiflood_enabled: Optional[bool] = None
     antiflood_limit: Optional[int] = Field(default=None, ge=2, le=100)
@@ -161,6 +162,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "antiflood_enabled": s.antiflood_enabled,
             "antiflood_limit": s.antiflood_limit,
             "antiflood_interval": s.antiflood_interval,
+            "lock_ids": s.lock_ids,
             "lock_links": s.lock_links,
             "lock_forwards": s.lock_forwards,
             "lock_photos": s.lock_photos,

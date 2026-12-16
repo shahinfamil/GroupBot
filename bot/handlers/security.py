@@ -34,6 +34,7 @@ LOCKS: dict[str, tuple[str, ...]] = {
     "lock_documents": ("فایل", "فایلها", "سند", "document", "documents", "file"),
     "lock_games": ("بازی", "بازیها", "game", "games"),
     "lock_inline": ("اینلاین", "این لاین", "inline"),
+    "lock_ids": ("ایدی", "آیدی", "آیدی ها", "ایدی ها", "id", "ids", "userid"),
     "lock_reactions": ("ری اکشن", "ری‌اکشن", "واکنش", "reaction", "reactions"),
     "lock_polls": ("نظر سنجی", "نظر‌سنجی", "نظرسنجی", "poll", "polls"),
     "lock_locations": ("لوکیشن", "موقعیت مکانی", "مکان", "location", "locations"),
@@ -55,6 +56,7 @@ LABELS = {
     "lock_polls": "نظر‌سنجی",
     "lock_locations": "لوکیشن",
     "lock_all": "گروه",
+    "lock_ids": "آیدی",
 }
 
 # فقط با پاک‌کردن ربات (مجوز جدا در تلگرام ندارند / کامل نیستند)
@@ -107,6 +109,7 @@ def snapshot_flags(settings) -> dict[str, bool]:
         "lock_games": bool(settings.lock_games),
         "lock_inline": bool(settings.lock_inline),
         "lock_reactions": bool(settings.lock_reactions),
+        "lock_ids": bool(settings, "lock_ids"),
     }
 
 
