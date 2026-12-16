@@ -115,6 +115,7 @@ async def cmd_start(message: Message, bot):
         greeting = (
             "🌹 سلام عزیز!\n\n"
             "به ربات مدیریت گروه خوش آمدید."
+            "ربات را از طریق دکمه زیر در گروهتان عضو کنید و بعد از عضویت ربات را ادمین و بعد در گروه دستور /sync را تایپ کنید."
         )
 
     await message.answer(greeting, reply_markup=start_keyboard(bot_username, is_group_owner_access), parse_mode="HTML")
