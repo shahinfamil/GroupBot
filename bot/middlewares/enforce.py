@@ -27,35 +27,6 @@ def clear_antiflood_member_state(chat_id: int, user_id: int) -> None:
     _message_times.pop(key, None)
 
 
-def parse_id_set(raw: str | None) -> set[int]:
-    ids: set[int] = set()
-    if not raw:
-        return ids
-    for part in re.split(r"[\s,،;]+", str(raw).strip()):
-        part = part.strip()
-        if not part:
-            continue
-        try:
-            ids.add(int(part))
-        except ValueError:
-            continue
-    return ids
-
-
-def is_forwarded(event: Message) -> bool:
-    if getattr(event, "forward_origin", None) is not None:
-        return True
-    if getattr(event, "forward_from", None) is not None:
-        return True
-    if getattr(event, "forward_from_chat", None) is not None:
-        return True
-    if getattr(event, "forward_date", None) is not None:
-        return True
-    if getattr(event, "is_automatic_forward", False):
-        return True
-    return False
-
-
 async def load_flags(chat_id: int) -> dict:
     async with AsyncSessionLocal() as session:
         result = await session.execute(
@@ -65,30 +36,44 @@ async def load_flags(chat_id: int) -> dict:
         )
         group = result.scalar_one_or_none()
         if not group or not group.settings:
-            logger.warning("enforce: no group/settings for chat_id=%s", chat_id)
             return {}
         s = group.settings
         return {
-            "lock_all": bool(s.lock_all),
-            "lock_photos": bool(s.lock_photos),
-            "lock_videos": bool(s.lock_videos),
-            "lock_voices": bool(s.lock_voices),
+            "lock_all": bool(getattr(s, "lock_all", False)),
+            "lock_photos": bool(getattr(s, "lock_photos", False)),
+            "lock_videos": bool(getattr(s, "lock_videos", False)),
+            "lock_voices": bool(getattr(s, "lock_voices", False)),
             "lock_music": bool(getattr(s, "lock_music", False)),
-            "lock_gifs": bool(s.lock_gifs),
-            "lock_documents": bool(s.lock_documents),
-            "lock_links": bool(s.lock_links),
-            "lock_forwards": bool(s.lock_forwards),
-            "lock_polls": bool(s.lock_polls),
+            "lock_gifs": bool(getattr(s, "lock_gifs", False)),
+            "lock_documents": bool(getattr(s, "lock_documents", False)),
+            "lock_links": bool(getattr(s, "lock_links", False)),
+            "lock_forwards": bool(getattr(s, "lock_forwards", False)),
+            "lock_polls": bool(getattr(s, "lock_polls", False)),
+            "lock_locations": bool(getattr(s, "lock_locations", False)),
+            "lock_games": bool(getattr(s, "lock_games", False)),
+            "lock_inline": bool(getattr(s, "lock_inline", False)),
             "lock_ids": bool(getattr(s, "lock_ids", False)),
-            "lock_locations": bool(s.lock_locations),
-            "lock_games": bool(s.lock_games),
-            "lock_inline": bool(s.lock_inline),
-            "content_delete_exempt_ids": getattr(s, "content_delete_exempt_ids", None) or "",
-            "antiflood_enabled": bool(s.antiflood_enabled),
-            "antiflood_limit": int(s.antiflood_limit or 5),
-            "antiflood_interval": int(s.antiflood_interval or 10),
-            "antiflood_mute_message": s.antiflood_mute_message or "",
+            "antiflood_enabled": bool(getattr(s, "antiflood_enabled", False)),
+            "antiflood_limit": int(getattr(s, "antiflood_limit", None) or 5),
+            "antiflood_interval": int(getattr(s, "antiflood_interval", None) or 10),
+            "antiflood_mute_message": getattr(s, "antiflood_mute_message", "") or "",
         }
+
+
+def is_forwarded(event: Message) -> bool:
+    return bool(
+        event.forward_origin
+        or event.forward_from_chat
+        or event.forward_from
+        or getattr(event, "forward_sender_name", None)
+        or getattr(event, "forward_date", None)
+    )
+
+
+def has_numeric_id(text: str | None) -> bool:
+    if not text:
+        return False
+    return bool(re.search(r"(?<!\d)\d{5,20}(?!\d)", text))
 
 
 def should_delete_message(event: Message, flags: dict) -> bool:
@@ -132,19 +117,20 @@ def should_delete_message(event: Message, flags: dict) -> bool:
     if flags.get("lock_inline") and event.via_bot:
         return True
 
-    if flags.get("lock_forwards") and (
-        event.forward_origin
-        or event.forward_from_chat
-        or event.forward_from
-        or event.forward_sender_name
-        or event.forward_date
+    if flags.get("lock_forwards") and is_forwarded(event):
+        return True
+
+    if flags.get("lock_locations") and (
+        event.location is not None
+        or event.venue is not None
+        or getattr(event, "content_type", None) in ("location", "venue")
     ):
         return True
 
-    if flags.get("lock_locations") and (event.location or event.venue):
-        return True
-
-    if flags.get("lock_games") and event.game:
+    if flags.get("lock_games") and (
+        event.game is not None
+        or getattr(event, "content_type", None) == "game"
+    ):
         return True
 
     if flags.get("lock_links"):
@@ -162,10 +148,8 @@ def should_delete_message(event: Message, flags: dict) -> bool:
         if any(re.search(p, text, re.I) for p in patterns):
             return True
 
-    if flags.get("lock_ids"):
-        text = event.text or event.caption or ""
-        if re.search(r"(?<!\d)\d{5,20}(?!\d)", text):
-            return True
+    if flags.get("lock_ids") and has_numeric_id(event.text or event.caption):
+        return True
 
     return False
 
@@ -187,27 +171,47 @@ class EnforceMiddleware(BaseMiddleware):
         bot = data["bot"]
         flags = await load_flags(event.chat.id)
 
+        # لاگ تشخیص برای قفل‌های bot-only
+        is_loc = event.location is not None or event.venue is not None
+        is_fwd = is_forwarded(event)
+        is_game = event.game is not None
+        is_id = has_numeric_id(event.text or event.caption)
+
+        if is_loc or is_fwd or is_game or is_id:
+            logger.info(
+                "LOCK_CHECK chat=%s user=%s loc=%s fwd=%s game=%s id=%s "
+                "lock_locations=%s lock_forwards=%s lock_games=%s lock_ids=%s",
+                event.chat.id,
+                event.from_user.id,
+                is_loc,
+                is_fwd,
+                is_game,
+                is_id,
+                flags.get("lock_locations"),
+                flags.get("lock_forwards"),
+                flags.get("lock_games"),
+                flags.get("lock_ids"),
+            )
+
         if event.text:
             t = event.text.strip().lower()
             if t.startswith(("قفل ", "باز کردن ", "بازکردن ", "باز ", "lock ", "unlock ")):
                 return await handler(event, data)
 
-        exempt = parse_id_set(flags.get("content_delete_exempt_ids"))
-        if event.from_user.id in exempt:
-            return await handler(event, data)
-
         if should_delete_message(event, flags):
             try:
                 await event.delete()
                 logger.info(
-                    "LOCK_DELETE ok chat=%s type=%s",
+                    "LOCK_DELETE ok chat=%s content=%s user=%s",
                     event.chat.id,
-                    event.content_type,
+                    getattr(event, "content_type", None),
+                    event.from_user.id,
                 )
             except Exception as exc:
                 logger.warning(
-                    "LOCK_DELETE fail chat=%s err=%s",
+                    "LOCK_DELETE fail chat=%s content=%s err=%s",
                     event.chat.id,
+                    getattr(event, "content_type", None),
                     exc,
                 )
             return None
