@@ -831,6 +831,28 @@ body {
     direction: rtl
 }
 
+.settings-section-title{
+  grid-column: 1 / -1;
+  margin: 1.25rem 0 0.35rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: rgba(124, 110, 240, 0.08);
+  border: 1px solid rgba(124, 110, 240, 0.18);
+}
+.settings-section-title strong{
+  display: block;
+  font-size: 1rem;
+  margin-bottom: 0.2rem;
+}
+.settings-section-title p{
+  margin: 0;
+  opacity: 0.75;
+  font-size: 0.85rem;
+}
+.settings-section-title:first-child{
+  margin-top: 0;
+}
+
 .custom-replies-head {
     display: flex;
     align-items: center;
