@@ -272,25 +272,13 @@ async def lock_command(message: Message, bot: Bot):
         )
         return
 
-    try:
-        chat = await bot.get_chat(message.chat.id)
-        p = chat.permissions
-        verify = (
-            f"\n\nوضعیت مجوز گروه:\n"
-            f"• پیام: {getattr(p, 'can_send_messages', None)}\n"
-            f"• عکس: {getattr(p, 'can_send_photos', None)}\n"
-            f"• ویدیو: {getattr(p, 'can_send_videos', None)}\n"
-            f"• فایل: {getattr(p, 'can_send_documents', None)}\n"
-            f"• ویس: {getattr(p, 'can_send_voice_notes', None)}\n"
-            f"• سایر (استیکر/گیف/...): {getattr(p, 'can_send_other_messages', None)}\n"
-            f"• ری‌اکشن: {getattr(p, 'can_react_to_messages', None)}\n"
-            f"• پیش‌نمایش لینک: {getattr(p, 'can_add_web_page_previews', None)}"
-        )
-    except Exception:
-        verify = ""
+    note = ""
+    if field in ("lock_forwards", "lock_locations"):
+        note = "\n(این مورد با مجوز تلگرام کامل بسته نمی‌شود؛ ربات پیام را پاک می‌کند.)"
+    elif field == "lock_links":
+        note = "\n(تلگرام فقط پیش‌نمایش لینک را می‌بندد؛ خود متن لینک در صورت نیاز پاک می‌شود.)"
 
     await message.reply(
         f"{'🔓' if unlock else '🔒'} قفل {label} "
         f"{'باز شد' if unlock else 'فعال شد'}."
-        f"{verify}"
     )
