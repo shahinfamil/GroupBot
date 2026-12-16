@@ -41,6 +41,7 @@ LOCKS: dict[str, tuple[str, ...]] = {
     "lock_polls": ("نظر سنجی", "نظر‌سنجی", "نظرسنجی", "poll", "polls"),
     "lock_locations": ("لوکیشن", "موقعیت مکانی", "مکان", "location", "locations"),
     "lock_all": ("گروه", "کل گروه", "همه", "group", "all"),
+    "lock_ids": ("ایدی", "آیدی", "آی دی", "ای دی", "id", "ids"),
 }
 
 LABELS = {
@@ -58,10 +59,11 @@ LABELS = {
     "lock_polls": "نظر‌سنجی",
     "lock_locations": "لوکیشن",
     "lock_all": "گروه",
+    "lock_ids": "آیدی",
 }
 
 # فقط پاک‌کردن توسط ربات (تلگرام فیلد جدا ندارد)
-BOT_ONLY_LOCKS = {"lock_forwards", "lock_locations", "lock_games"}
+BOT_ONLY_LOCKS = {"lock_forwards", "lock_locations", "lock_games", "lock_ids"}
 
 
 def parse_lock(text: str) -> tuple[str | None, bool]:
@@ -98,7 +100,7 @@ def snapshot_flags(settings) -> dict[str, bool]:
     keys = [
         "lock_all", "lock_photos", "lock_videos", "lock_voices", "lock_music",
         "lock_gifs", "lock_documents", "lock_links", "lock_forwards", "lock_polls",
-        "lock_locations", "lock_games", "lock_inline", "lock_reactions",
+        "lock_locations", "lock_games", "lock_inline", "lock_reactions","lock_ids",
     ]
     return {k: bool(getattr(settings, k, False)) for k in keys}
 

@@ -132,14 +132,19 @@ def should_delete_message(event: Message, flags: dict) -> bool:
     if flags.get("lock_inline") and event.via_bot:
         return True
 
-    # —— پاک‌کردن محتوا ——
-    if flags.get("lock_forwards") and is_forwarded(event):
+    if flags.get("lock_forwards") and (
+        event.forward_origin
+        or event.forward_from_chat
+        or event.forward_from
+        or event.forward_sender_name
+        or event.forward_date
+    ):
         return True
 
     if flags.get("lock_locations") and (event.location or event.venue):
         return True
 
-    if flags.get("lock_games") and (event.game or event.dice):
+    if flags.get("lock_games") and event.game:
         return True
 
     if flags.get("lock_links"):
@@ -156,10 +161,10 @@ def should_delete_message(event: Message, flags: dict) -> bool:
         )
         if any(re.search(p, text, re.I) for p in patterns):
             return True
-    
+
     if flags.get("lock_ids"):
         text = event.text or event.caption or ""
-        if re.search(r"(?<!\d)\d{5,15}(?!\d)", text):
+        if re.search(r"(?<!\d)\d{5,20}(?!\d)", text):
             return True
 
     return False
@@ -195,18 +200,14 @@ class EnforceMiddleware(BaseMiddleware):
             try:
                 await event.delete()
                 logger.info(
-                    "CONTENT_DELETE ok chat=%s user=%s fwd=%s loc=%s game=%s",
+                    "LOCK_DELETE ok chat=%s type=%s",
                     event.chat.id,
-                    event.from_user.id,
-                    is_forwarded(event),
-                    bool(event.location or event.venue),
-                    bool(event.game or event.dice),
+                    event.content_type,
                 )
             except Exception as exc:
                 logger.warning(
-                    "CONTENT_DELETE fail chat=%s user=%s err=%s",
+                    "LOCK_DELETE fail chat=%s err=%s",
                     event.chat.id,
-                    event.from_user.id,
                     exc,
                 )
             return None
