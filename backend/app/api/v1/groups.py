@@ -162,7 +162,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "antiflood_enabled": s.antiflood_enabled,
             "antiflood_limit": s.antiflood_limit,
             "antiflood_interval": s.antiflood_interval,
-            "lock_ids": s.lock_ids,
+            "lock_ids": getattr(s, "lock_ids", False),
             "lock_links": s.lock_links,
             "lock_forwards": s.lock_forwards,
             "lock_photos": s.lock_photos,
