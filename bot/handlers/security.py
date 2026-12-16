@@ -58,7 +58,7 @@ LABELS = {
 }
 
 # فقط با پاک‌کردن ربات (مجوز جدا در تلگرام ندارند / کامل نیستند)
-BOT_ONLY_LOCKS = {"lock_forwards", "lock_locations", "lock_games", "lock_links"}
+BOT_ONLY_LOCKS = {"lock_forwards", "lock_locations", "lock_games"}
 
 
 def parse_lock(text: str) -> tuple[str | None, bool]:
@@ -232,7 +232,7 @@ async def lock_command(message: Message, bot: Bot):
 
     note = ""
     await message.reply(
-        f"{'🔓' if unlock else '🔒'} قفل {label}"
+        f"{'🔓' if unlock else '🔒'} قفل {label} "
         f"{'باز شد' if unlock else 'فعال شد'}."
         f"{note}"
     )
