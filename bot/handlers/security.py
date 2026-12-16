@@ -236,7 +236,8 @@ async def lock_command(message: Message, bot: Bot):
     )
 
     try:
-        await bot.set_chat_permissions(message.chat.id, permissions=permissions)
+        await bot.set_chat_permissions(message.chat.id, permissions=permissions,
+    use_independent_chat_permissions=True)
     except Exception as exc:
         logger.exception("set_chat_permissions failed chat=%s", message.chat.id)
         await message.reply(
@@ -249,6 +250,28 @@ async def lock_command(message: Message, bot: Bot):
         return
 
     # تأیید از خود تلگرام
+    try:
+        if field == "lock_all":
+            permissions = build_telegram_permissions(flags, unlock_all=unlock)
+        else:
+            permissions = build_telegram_permissions(flags, unlock_all=None)
+
+        await bot.set_chat_permissions(
+            message.chat.id,
+            permissions=permissions,
+            use_independent_chat_permissions=True,
+        )
+    except Exception as exc:
+        logger.exception("set_chat_permissions failed chat=%s", message.chat.id)
+        await message.reply(
+            f"{'🔓' if unlock else '🔒'} قفل {label} در دیتابیس ذخیره شد، "
+            f"ولی تلگرام مجوز را اعمال نکرد.\n"
+            f"ربات باید ادمین باشد و دسترسی Ban users داشته باشد.\n"
+            f"<code>{exc}</code>",
+            parse_mode="HTML",
+        )
+        return
+
     try:
         chat = await bot.get_chat(message.chat.id)
         p = chat.permissions
@@ -266,14 +289,8 @@ async def lock_command(message: Message, bot: Bot):
     except Exception:
         verify = ""
 
-    note = ""
-    if field in ("lock_forwards", "lock_locations"):
-        note = "\n(این مورد با مجوز تلگرام کامل بسته نمی‌شود؛ ربات پیام را پاک می‌کند.)"
-    elif field == "lock_links":
-        note = "\n(تلگرام فقط پیش‌نمایش لینک را می‌بندد؛ خود متن لینک در صورت نیاز پاک می‌شود.)"
-
     await message.reply(
         f"{'🔓' if unlock else '🔒'} قفل {label} "
         f"{'باز شد' if unlock else 'فعال شد'}."
-        f"{note}{verify}"
+        f"{verify}"
     )
