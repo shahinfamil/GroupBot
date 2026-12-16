@@ -19,7 +19,7 @@ async def main():
     bot = Bot(
         token=settings.BOT_TOKEN,
         session=AiohttpSession(timeout=10),
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=MemoryStorage())
 
@@ -32,10 +32,14 @@ async def main():
     dp.include_router(main_router)
 
     from bot.userbot_listener import start_userbot_listener
+
     try:
         userbot_client = await start_userbot_listener()
     except Exception as exc:
-        logger.warning("Userbot listener unavailable; continuing with bot API only: %s", exc)
+        logger.warning(
+            "Userbot listener unavailable; continuing with bot API only: %s",
+            exc,
+        )
         userbot_client = None
 
     try:
@@ -47,7 +51,7 @@ async def main():
 
     await dp.start_polling(
         bot,
-        allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"]
+        allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"],
     )
 
 

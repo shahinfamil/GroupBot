@@ -25,7 +25,10 @@ def normalize(text: str) -> str:
 
 LOCKS: dict[str, tuple[str, ...]] = {
     "lock_links": ("لینک", "لینک ها", "لینک‌ها", "link", "links"),
-    "lock_forwards": ("فوروارد", "فورواردها", "forward", "forwards"),
+    "lock_forwards": (
+        "فوروارد", "فروارد", "فورواردها", "فرواردها",
+        "forward", "forwards",
+    ),
     "lock_photos": ("عکس", "عکس ها", "عکس‌ها", "photo", "photos"),
     "lock_videos": ("ویدیو", "ویدیوها", "فیلم", "video", "videos"),
     "lock_voices": ("ویس", "ویس ها", "ویس‌ها", "صوتی", "voice", "voices"),
@@ -34,7 +37,6 @@ LOCKS: dict[str, tuple[str, ...]] = {
     "lock_documents": ("فایل", "فایلها", "سند", "document", "documents", "file"),
     "lock_games": ("بازی", "بازیها", "game", "games"),
     "lock_inline": ("اینلاین", "این لاین", "inline"),
-    "lock_ids": ("ایدی", "آیدی", "آیدی ها", "ایدی ها", "id", "ids", "userid"),
     "lock_reactions": ("ری اکشن", "ری‌اکشن", "واکنش", "reaction", "reactions"),
     "lock_polls": ("نظر سنجی", "نظر‌سنجی", "نظرسنجی", "poll", "polls"),
     "lock_locations": ("لوکیشن", "موقعیت مکانی", "مکان", "location", "locations"),
@@ -56,10 +58,9 @@ LABELS = {
     "lock_polls": "نظر‌سنجی",
     "lock_locations": "لوکیشن",
     "lock_all": "گروه",
-    "lock_ids": "آیدی",
 }
 
-# فقط با پاک‌کردن ربات (مجوز جدا در تلگرام ندارند / کامل نیستند)
+# فقط پاک‌کردن توسط ربات (تلگرام فیلد جدا ندارد)
 BOT_ONLY_LOCKS = {"lock_forwards", "lock_locations", "lock_games"}
 
 
@@ -94,23 +95,12 @@ class IsLockCommand(Filter):
 
 
 def snapshot_flags(settings) -> dict[str, bool]:
-    return {
-        "lock_all": bool(settings.lock_all),
-        "lock_photos": bool(settings.lock_photos),
-        "lock_videos": bool(settings.lock_videos),
-        "lock_voices": bool(settings.lock_voices),
-        "lock_music": bool(settings.lock_music),
-        "lock_gifs": bool(settings.lock_gifs),
-        "lock_documents": bool(settings.lock_documents),
-        "lock_links": bool(settings.lock_links),
-        "lock_forwards": bool(settings.lock_forwards),
-        "lock_polls": bool(settings.lock_polls),
-        "lock_locations": bool(settings.lock_locations),
-        "lock_games": bool(settings.lock_games),
-        "lock_inline": bool(settings.lock_inline),
-        "lock_reactions": bool(settings.lock_reactions),
-        "lock_ids": bool(settings, "lock_ids"),
-    }
+    keys = [
+        "lock_all", "lock_photos", "lock_videos", "lock_voices", "lock_music",
+        "lock_gifs", "lock_documents", "lock_links", "lock_forwards", "lock_polls",
+        "lock_locations", "lock_games", "lock_inline", "lock_reactions",
+    ]
+    return {k: bool(getattr(settings, k, False)) for k in keys}
 
 
 def build_telegram_permissions(
@@ -148,8 +138,6 @@ def build_telegram_permissions(
             can_react_to_messages=not flags.get("lock_reactions", False),
         )
 
-    # گیف (+ اینلاین) → other messages تلگرام
-    # بازی / فوروارد / لوکیشن / متن لینک در Permissions نیستند
     other_blocked = bool(flags.get("lock_gifs") or flags.get("lock_inline"))
 
     return ChatPermissions(
@@ -175,6 +163,14 @@ async def lock_command(message: Message, bot: Bot):
     field, unlock = parse_lock(message.text or "")
     if not field:
         return
+
+    logger.info(
+        "LOCK_CMD chat=%s text=%r field=%s unlock=%s",
+        message.chat.id,
+        message.text,
+        field,
+        unlock,
+    )
 
     try:
         member = await bot.get_chat_member(message.chat.id, message.from_user.id)
@@ -233,9 +229,7 @@ async def lock_command(message: Message, bot: Bot):
         )
         return
 
-    note = ""
     await message.reply(
-        f"{'🔓' if unlock else '🔒'} قفل {label} "
-        f"{'باز شد' if unlock else 'فعال شد'}."
-        f"{note}"
+        f"{'🔓' if unlock else '🔒'} قفل {label}"
+        f"{' باز شد' if unlock else ' فعال شد'}."
     )
