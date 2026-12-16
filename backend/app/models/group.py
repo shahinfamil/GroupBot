@@ -124,6 +124,7 @@ class GroupSettings(Base):
     force_subscribe_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     force_subscribe_channel: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     custom_replies_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    custom_replies_prefix_match: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     custom_replies: Mapped[str] = mapped_column(Text, default="[]")
 
     # رابطه

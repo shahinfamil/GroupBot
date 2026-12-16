@@ -81,6 +81,7 @@ class GroupSettingsUpdate(BaseModel):
     level_messages_cap: Optional[int] = Field(default=None, ge=1, le=10000000)
     level_points_weight: Optional[int] = Field(default=None, ge=1, le=99)
     custom_replies_enabled: Optional[bool] = None
+    custom_replies_prefix_match: Optional[bool] = None
     custom_replies: Optional[str] = Field(default=None, max_length=10000)
 
     @field_validator(
@@ -217,6 +218,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "level_messages_cap": s.level_messages_cap,
             "level_points_weight": s.level_points_weight,
             "custom_replies_enabled": s.custom_replies_enabled,
+            "custom_replies_prefix_match": s.custom_replies_prefix_match,
             "custom_replies": s.custom_replies or "[]",
         } if s else None
     }

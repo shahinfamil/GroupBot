@@ -19,6 +19,13 @@ def normalize(text: str) -> str:
     return " ".join((text or "").strip().lower().replace("‌", " ").split())
 
 
+def custom_trigger_matches(triggers: str, text: str, prefix_match: bool) -> bool:
+    normalized_triggers = (normalize(trigger) for trigger in triggers.splitlines())
+    if prefix_match:
+        return any(trigger and text.startswith(trigger) for trigger in normalized_triggers)
+    return any(trigger and trigger in text for trigger in normalized_triggers)
+
+
 async def load_custom_rules(chat_id: int):
     async with AsyncSessionLocal() as session:
         result = await session.execute(
@@ -44,8 +51,11 @@ async def message_matches_custom_reply(message: Message, bot: Bot) -> bool:
     if not message.text or not message.from_user:
         return False
 
-    _, rules = await load_custom_rules(message.chat.id)
+    settings, rules = await load_custom_rules(message.chat.id)
+    if not settings:
+        return False
     text = normalize(message.text)
+    prefix_match = bool(getattr(settings, "custom_replies_prefix_match", False))
 
     bot_id = None
     try:
@@ -60,10 +70,7 @@ async def message_matches_custom_reply(message: Message, bot: Bot) -> bool:
         if not reply or not triggers:
             continue
 
-        matched = any(
-            normalize(trigger) and normalize(trigger) in text
-            for trigger in triggers.splitlines()
-        )
+        matched = custom_trigger_matches(triggers, text, prefix_match)
         if not matched:
             continue
 
@@ -88,6 +95,7 @@ async def apply_custom_reply(message: Message, bot: Bot) -> bool:
         return False
 
     text = normalize(message.text or "")
+    prefix_match = bool(getattr(settings, "custom_replies_prefix_match", False))
 
     for rule in rules:
         triggers = str(rule.get("triggers", "") or "")
@@ -98,10 +106,7 @@ async def apply_custom_reply(message: Message, bot: Bot) -> bool:
         if not reply or not triggers:
             continue
 
-        matched = any(
-            normalize(trigger) and normalize(trigger) in text
-            for trigger in triggers.splitlines()
-        )
+        matched = custom_trigger_matches(triggers, text, prefix_match)
         if not matched:
             continue
 
