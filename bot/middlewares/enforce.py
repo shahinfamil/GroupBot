@@ -3,6 +3,7 @@ import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from html import escape
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware
@@ -327,6 +328,36 @@ class AntiFloodMiddleware(BaseMiddleware):
                     "ANTIFLOOD_LOG fail chat=%s user=%s",
                     event.chat.id,
                     event.from_user.id,
+                )
+
+            template = flags.get("antiflood_mute_message") or (
+                "کاربر ({mention}) به‌خاطر فلود پیام به مدت {duration} سکوت شد."
+            )
+            mention = (
+                f'<a href="tg://user?id={event.from_user.id}">'
+                f"{escape(event.from_user.full_name or 'کاربر')}</a>"
+            )
+            values = {
+                "mention": mention,
+                "reason": "فلود پیام",
+                "duration": "۱ ساعت",
+                "duration_minutes": "۶۰",
+            }
+            try:
+                notice = template.format(**values)
+            except (KeyError, ValueError):
+                notice = template
+                for name, value in values.items():
+                    notice = notice.replace("{" + name + "}", value)
+
+            try:
+                await event.answer(notice)
+            except Exception as exc:
+                logger.warning(
+                    "ANTIFLOOD_NOTICE fail chat=%s user=%s err=%s",
+                    event.chat.id,
+                    event.from_user.id,
+                    exc,
                 )
             stamps.clear()
             return None
