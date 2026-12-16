@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from backend.app.models.member import GroupMember
+from bot.handlers.custom_replies import apply_custom_reply
 from bot.services.template import persian_datetime, to_persian_digits
 
 router = Router()
@@ -126,6 +127,11 @@ async def daily_phrase_handler(message: Message, group_settings=None):
 
     phrase, amount = matched
     print(f"[DAILY] matched phrase={phrase!r} amount={amount}", flush=True)
+
+    # A matched message is consumed by this handler, so the custom-reply
+    # fallback router will not see it. Run custom replies here as well so a
+    # phrase can award points and apply its configured reaction/reply.
+    await apply_custom_reply(message, message.bot)
 
     async with AsyncSessionLocal() as session:
         result = await session.execute(
