@@ -29,7 +29,7 @@ LOCKS: dict[str, tuple[str, ...]] = {
     "lock_photos": ("عکس", "عکس ها", "عکس‌ها", "photo", "photos"),
     "lock_videos": ("ویدیو", "ویدیوها", "فیلم", "video", "videos"),
     "lock_voices": ("ویس", "ویس ها", "ویس‌ها", "صوتی", "voice", "voices"),
-    "lock_music": ("آهنگ", "اهنگ", "موزیک", "موسیقی", "music", "audio", "آهنگ ها"),
+    "lock_music": ("آهنگ", "اهنگ", "موزیک", "موسیقی", "ترک", "music", "audio", "آهنگ ها"),
     "lock_gifs": ("گیف", "گیفها", "گیف ها", "gif", "gifs"),
     "lock_documents": ("فایل", "فایلها", "سند", "document", "documents", "file"),
     "lock_games": ("بازی", "بازیها", "game", "games"),
@@ -231,14 +231,8 @@ async def lock_command(message: Message, bot: Bot):
         return
 
     note = ""
-    if field in BOT_ONLY_LOCKS:
-        if field == "lock_links":
-            note = "\n(پیش‌نمایش لینک بسته شد؛ خود متن لینک در صورت ارسال پاک می‌شود.)"
-        else:
-            note = "\n(این مورد با مجوز تلگرام کامل بسته نمی‌شود؛ ربات پیام را پاک می‌کند.)"
-
     await message.reply(
-        f"{'🔓' if unlock else '🔒'} قفل {label} "
+        f"{'🔓' if unlock else '🔒'} قفل {label}"
         f"{'باز شد' if unlock else 'فعال شد'}."
         f"{note}"
     )

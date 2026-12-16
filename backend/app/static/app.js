@@ -63,7 +63,7 @@ locks: [
     ['lock_gifs','گیف','قفل گیف (استیکر هم در تلگرام بسته می‌شود)','toggle'],
     ['lock_documents','فایل','قفل فایل','toggle'],
     ['lock_games','بازی','پاک‌کردن بازی','toggle'],
-    ['lock_inline','اینلاین','قفل پیش نمایش لینک','toggle'],
+    ['lock_inline','لینک','قفل لینک','toggle'],
     ['lock_reactions','ری‌اکشن','قفل ری‌اکشن','toggle'],
     ['lock_polls','نظر‌سنجی','قفل نظرسنجی','toggle'],
     ['lock_locations','لوکیشن','پاک‌کردن لوکیشن','toggle']
