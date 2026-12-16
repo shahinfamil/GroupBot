@@ -79,7 +79,7 @@ async def load_flags(chat_id: int) -> dict:
             "lock_links": bool(s.lock_links),
             "lock_forwards": bool(s.lock_forwards),
             "lock_polls": bool(s.lock_polls),
-            "lock_ids": bool(s.lock_ids),
+            "lock_ids": bool(getattr(s, "lock_ids", False)),
             "lock_locations": bool(s.lock_locations),
             "lock_games": bool(s.lock_games),
             "lock_inline": bool(s.lock_inline),
