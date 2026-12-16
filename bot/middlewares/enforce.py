@@ -43,7 +43,7 @@ async def load_flags(chat_id: int) -> dict:
             "lock_photos": bool(s.lock_photos),
             "lock_videos": bool(s.lock_videos),
             "lock_voices": bool(s.lock_voices),
-            "lock_stickers": bool(s.lock_stickers),
+            "lock_music": bool(getattr(s, "lock_music", False)),
             "lock_gifs": bool(s.lock_gifs),
             "lock_documents": bool(s.lock_documents),
             "lock_links": bool(s.lock_links),
@@ -62,6 +62,7 @@ async def load_flags(chat_id: int) -> dict:
 def should_delete_message(event: Message, flags: dict) -> bool:
     if not flags:
         return False
+
     if flags.get("lock_all"):
         return True
 
@@ -71,36 +72,47 @@ def should_delete_message(event: Message, flags: dict) -> bool:
         or (event.document and (event.document.mime_type or "").startswith("image/"))
     ):
         return True
+
     if flags.get("lock_videos") and (
         event.video
         or event.video_note
         or (event.document and (event.document.mime_type or "").startswith("video/"))
     ):
         return True
+
     if flags.get("lock_voices") and event.voice:
         return True
-    if flags.get("lock_music") and event.audio:
+
+    if flags.get("lock_music"):
+        if event.audio:
+            return True
+        if event.document and (event.document.mime_type or "").lower().startswith("audio/"):
+            return True
+
+    if flags.get("lock_gifs") and (event.animation or event.sticker):
         return True
-    if flags.get("lock_stickers") and event.sticker:
-        return True
-    if flags.get("lock_gifs") and event.animation:
-        return True
+
     if flags.get("lock_documents") and event.document:
         return True
+
     if flags.get("lock_polls") and event.poll:
         return True
-    if flags.get("lock_games") and event.game:
-        return True
+
     if flags.get("lock_inline") and event.via_bot:
         return True
 
-    # چیزهایی که تلگرام کامل قفل نمی‌کند
+    # فقط ربات — فیلد جدا، بدون Permissions کامل
     if flags.get("lock_forwards") and (
         event.forward_origin or event.forward_from_chat or event.forward_from
     ):
         return True
+
     if flags.get("lock_locations") and (event.location or event.venue):
         return True
+
+    if flags.get("lock_games") and event.game:
+        return True
+
     if flags.get("lock_links"):
         text = (event.text or event.caption or "").lower()
         entities = list(event.entities or []) + list(event.caption_entities or [])
@@ -136,7 +148,6 @@ class EnforceMiddleware(BaseMiddleware):
         bot = data["bot"]
         flags = await load_flags(event.chat.id)
 
-        # دستورات قفل را پاک نکن
         if event.text:
             t = event.text.strip().lower()
             if t.startswith(("قفل ", "باز کردن ", "بازکردن ", "باز ", "lock ", "unlock ")):

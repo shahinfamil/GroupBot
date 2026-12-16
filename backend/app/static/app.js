@@ -51,17 +51,24 @@ const categories = {
     ['antiflood_limit','حد پیام','تعداد پیام مجاز','number'],
     ['antiflood_interval','بازه زمانی','مدت بررسی فلود برحسب ثانیه','number']
   ],
-  locks: [
-    ['lock_all','قفل گروه','بستن ارسال پیام برای اعضای عادی','toggle'],
-    ['lock_links','لینک','قفل ارسال لینک و URL','toggle'], ['lock_forwards','فوروارد','قفل پیام‌های فورواردشده','toggle'],
-    ['lock_photos','عکس','قفل ارسال عکس','toggle'], ['lock_videos','ویدیو','قفل ویدیو','toggle'],
-    ['lock_voices','ویس و موزیک','قفل پیام صوتی و موزیک','toggle'], ['lock_stickers','استیکر','قفل استیکر','toggle'],
-    ['lock_gifs','گیف','قفل فایل‌های گیف','toggle'], ['lock_documents','فایل','قفل ارسال سند و فایل','toggle'],
-    ['lock_games','بازی','قفل بازی‌های تلگرامی','toggle'], ['lock_inline','اینلاین','قفل پیام‌های اینلاین','toggle'],
-    ['lock_reactions','ری‌اکشن','غیرفعال کردن ری‌اکشن اعضا از طریق تنظیمات تلگرام','toggle'],
-    ['lock_polls','نظر‌سنجی','قفل ارسال نظرسنجی','toggle'],
-    ['lock_locations','لوکیشن','قفل ارسال موقعیت مکانی و مکان زنده','toggle']
+  
+locks: [
+    ['lock_all','قفل گروه','بستن ارسال برای اعضای عادی','toggle'],
+    ['lock_links','لینک','پیش‌نمایش + پاک‌کردن متن لینک','toggle'],
+    ['lock_forwards','فوروارد','پاک‌کردن پیام فوروارد','toggle'],
+    ['lock_photos','عکس','قفل عکس','toggle'],
+    ['lock_videos','ویدیو','قفل ویدیو','toggle'],
+    ['lock_voices','ویس','قفل پیام صوتی','toggle'],
+    ['lock_music','آهنگ','قفل موزیک','toggle'],
+    ['lock_gifs','گیف','قفل گیف (استیکر هم در تلگرام بسته می‌شود)','toggle'],
+    ['lock_documents','فایل','قفل فایل','toggle'],
+    ['lock_games','بازی','پاک‌کردن بازی','toggle'],
+    ['lock_inline','اینلاین','قفل پیش نمایش لینک','toggle'],
+    ['lock_reactions','ری‌اکشن','قفل ری‌اکشن','toggle'],
+    ['lock_polls','نظر‌سنجی','قفل نظرسنجی','toggle'],
+    ['lock_locations','لوکیشن','پاک‌کردن لوکیشن','toggle']
   ],
+
   warnings: [
     ['warn_enabled','سیستم اخطار','فعال‌سازی اخطاردهی به اعضا','toggle'],
     ['warn_limit','حد اخطار','بین ۱ تا ۲۰ اخطار','number'],
