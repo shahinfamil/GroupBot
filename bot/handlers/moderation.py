@@ -1,3 +1,5 @@
+import re
+
 from aiogram import Router, F, Bot
 from aiogram.types import Message, ChatPermissions, CallbackQuery
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
@@ -29,7 +31,6 @@ def normalize_command_text(text: str | None) -> str:
 def command_aliases(value: str | None) -> list[str]:
     if not value:
         return []
-    import re
     aliases = re.split(r"[\n,،]+", value)
     return list(dict.fromkeys(
         normalize_command_text(alias)
@@ -53,12 +54,23 @@ def extract_reply_command(text: str | None, settings: GroupSettings | None = Non
     }
 
     for action, candidates in command_map.items():
-        for candidate in dict.fromkeys(candidate for candidate in candidates if candidate):
+        for candidate in sorted(
+            dict.fromkeys(candidate for candidate in candidates if candidate),
+            key=len,
+            reverse=True,
+        ):
             if normalized == candidate:
                 return action, None
             if normalized.startswith(candidate + " "):
-                reason = normalized[len(candidate):].strip()
-                return action, reason or None
+                target_and_reason = normalized[len(candidate):].strip()
+                # Extra text is accepted only when it starts with an explicit
+                # target. This prevents a phrase like "سیک د" from triggering
+                # a reply-based ban while preserving ID/@username targeting.
+                if re.match(
+                    r"^(?:\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})(?:\s|$)",
+                    target_and_reason,
+                ):
+                    return action, None
     return None, None
 
 
@@ -72,33 +84,11 @@ def format_moderation_message(template: str | None, mention: str, **values: obje
 from aiogram.filters import Filter
 
 class IsModerationCommand(Filter):
-    KEYWORDS = {
-        "اخطار", "warn", "سکوت", "mute", "رفع سکوت", "unmute",
-        "اخراج", "kick", "بن", "سیک", "ban", "رفع مسدودی", "رفع بن", "unban",
-    }
-
     async def __call__(self, message: Message, group_settings: GroupSettings | None = None) -> bool:
         if not message.text:
             return False
 
-        text = normalize_command_text(message.text)
-        if any(text == keyword or text.startswith(keyword + " ") for keyword in self.KEYWORDS):
-            return True
-
-        if group_settings:
-            custom_aliases: set[str] = set()
-            for field in (
-                "reply_warn_command", "reply_mute_command", "reply_unmute_command",
-                "reply_kick_command", "reply_ban_command", "reply_unban_command",
-            ):
-                custom_aliases.update(command_aliases(getattr(group_settings, field, None)))
-
-            return any(
-                text == alias or text.startswith(alias + " ")
-                for alias in custom_aliases
-            )
-
-        return False
+        return extract_reply_command(message.text, group_settings)[0] is not None
 
 @router.message(
     F.chat.type.in_({"group", "supergroup"}),
