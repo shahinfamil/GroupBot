@@ -76,6 +76,19 @@ def has_numeric_id(text: str | None) -> bool:
     return bool(re.search(r"(?<!\d)\d{5,20}(?!\d)", text))
 
 
+def has_id_reference(event: Message) -> bool:
+    text = "\n".join(part for part in (event.text, event.caption) if part)
+    if has_numeric_id(text) or re.search(r"(?<![\w@])@[A-Za-z][A-Za-z0-9_]{4,31}\b", text):
+        return True
+
+    entities = list(event.entities or []) + list(event.caption_entities or [])
+    return any(
+        getattr(entity, "type", None) == "text_mention"
+        and getattr(entity, "user", None) is not None
+        for entity in entities
+    )
+
+
 def should_delete_message(event: Message, flags: dict) -> bool:
     if not flags:
         return False
@@ -148,7 +161,7 @@ def should_delete_message(event: Message, flags: dict) -> bool:
         if any(re.search(p, text, re.I) for p in patterns):
             return True
 
-    if flags.get("lock_ids") and has_numeric_id(event.text or event.caption):
+    if flags.get("lock_ids") and has_id_reference(event):
         return True
 
     return False
@@ -175,7 +188,7 @@ class EnforceMiddleware(BaseMiddleware):
         is_loc = event.location is not None or event.venue is not None
         is_fwd = is_forwarded(event)
         is_game = event.game is not None
-        is_id = has_numeric_id(event.text or event.caption)
+        is_id = has_id_reference(event)
 
         if is_loc or is_fwd or is_game or is_id:
             logger.info(
