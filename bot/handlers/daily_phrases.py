@@ -52,8 +52,7 @@ def format_phrase_cooldown(now_dt: datetime, available_dt: datetime) -> str:
     else:
         remaining_text = f"{to_persian_digits(minutes)} دقیقه"
 
-    local_available = available_dt.astimezone()
-    _, time_text = persian_datetime(local_available)
+    _, time_text = persian_datetime(available_dt)
     return (
         f"❌امکان امتیاز دوباره نیست.\n"
         f"🕒 حدود {remaining_text} دیگر در ساعت {time_text} تلاش کنید."

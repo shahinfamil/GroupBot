@@ -1,4 +1,5 @@
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 try:
     import jdatetime
@@ -7,6 +8,7 @@ except ImportError:
 
 PERSIAN_WEEKDAY = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
 PERSIAN_MONTHS = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
+IRAN_TIMEZONE = ZoneInfo("Asia/Tehran")
 
 
 def to_persian_digits(value) -> str:
@@ -14,7 +16,12 @@ def to_persian_digits(value) -> str:
 
 
 def persian_datetime(now: datetime | None = None):
-    now = now or datetime.now()
+    if now is None:
+        now = datetime.now(IRAN_TIMEZONE)
+    elif now.tzinfo is None:
+        now = now.replace(tzinfo=IRAN_TIMEZONE)
+    else:
+        now = now.astimezone(IRAN_TIMEZONE)
     if jdatetime:
         jalali = jdatetime.datetime.fromgregorian(datetime=now)
         weekday = PERSIAN_WEEKDAY[jalali.weekday()]
@@ -28,8 +35,7 @@ def persian_datetime(now: datetime | None = None):
 
 def format_template(template: str, *, name: str = "", mention_name: str = "", username: str = "", user_id: int | None = None,
                     group_title: str = "", member_count: int | None = None, group_chat_id: int | None = None) -> str:
-    now = datetime.now()
-    persian_date, persian_time = persian_datetime(now)
+    persian_date, persian_time = persian_datetime()
     values = {
         "name": mention_name or name,
         "mention": mention_name or name,
