@@ -71,6 +71,8 @@ def extract_reply_command(text: str | None, settings: GroupSettings | None = Non
                     target_and_reason,
                 ):
                     return action, None
+                if action == "mute" and parse_mute_duration(target_and_reason) is not None:
+                    return action, target_and_reason
     return None, None
 
 
@@ -524,9 +526,7 @@ def parse_mute_duration(value: str | None) -> int | None:
         return None
 
     translated = value.strip().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
-
-    import re
-    match = re.match(r"^(\d+)\s*(?:دقیقه|minute|min)?\s*$", translated)
+    match = re.match(r"^(\d+)\s*(?:دقیقه(?:‌ای| ای)?|minutes?|mins?)?\s*$", translated, re.IGNORECASE)
     if not match:
         return None
 
