@@ -143,19 +143,36 @@ async def adjust_member_points(message: Message, bot):
 
         member.points = new_points
         await session.commit()
+        group_result = await session.execute(
+            select(Group).options(selectinload(Group.settings)).where(Group.chat_id == message.chat.id)
+        )
+        group = group_result.scalar_one_or_none()
+        group_settings = group.settings if group else None
 
     changed_amount = abs(new_points - current_points)
     if changed_amount == 0:
-        result_text = f"امتیاز {target.full_name} از قبل صفر است؛ تغییری اعمال نشد."
+        action = "بدون تغییر"
     elif amount > 0:
-        result_text = f"{persian_number(changed_amount)} امتیاز به {target.full_name} اضافه شد."
+        action = "اضافه شد"
     else:
-        result_text = f"{persian_number(changed_amount)} امتیاز از امتیاز {target.full_name} کم شد."
-    await message.reply(
-        f"✅ {result_text}\n"
-        f"امتیاز فعلی: {persian_number(new_points)}",
-        parse_mode=None,
+        action = "کم شد"
+
+    template = getattr(group_settings, "manual_points_message", None) or (
+        "✅ {amount} امتیاز {action} برای {name}.\nامتیاز فعلی: {points}"
     )
+    try:
+        response = template.format(
+            name=target.full_name,
+            amount=persian_number(changed_amount),
+            points=persian_number(new_points),
+            action=action,
+        )
+    except (KeyError, ValueError):
+        response = (
+            f"✅ {persian_number(changed_amount)} امتیاز {action} برای {target.full_name}.\n"
+            f"امتیاز فعلی: {persian_number(new_points)}"
+        )
+    await message.reply(response, parse_mode=None)
 
 
 def build_leaderboard_template(template: str | None, default_title: str, rows: list[str]) -> str:

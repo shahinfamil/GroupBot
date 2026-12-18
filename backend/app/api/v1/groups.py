@@ -70,6 +70,7 @@ class GroupSettingsUpdate(BaseModel):
     daily_points_reset_hours: Optional[int] = Field(default=None, ge=1, le=168)
     daily_points_phrases: Optional[str] = Field(default=None, max_length=10000)
     daily_points_reward_message: Optional[str] = Field(default=None, max_length=4000)
+    manual_points_message: Optional[str] = Field(default=None, max_length=4000)
     personal_stats_template: Optional[str] = Field(default=None, max_length=4000)
     points_leaderboard_template: Optional[str] = Field(default=None, max_length=4000)
     group_leaderboard_template: Optional[str] = Field(default=None, max_length=4000)
@@ -208,6 +209,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "daily_points_reset_hours": s.daily_points_reset_hours,
             "daily_points_phrases": s.daily_points_phrases,
             "daily_points_reward_message": s.daily_points_reward_message,
+            "manual_points_message": s.manual_points_message,
             "personal_stats_template": s.personal_stats_template,
             "points_leaderboard_template": s.points_leaderboard_template,
             "group_leaderboard_template": s.group_leaderboard_template,

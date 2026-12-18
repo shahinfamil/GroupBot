@@ -98,7 +98,8 @@ locks: [
     ['daily_points_phrases','لیست عبارات و امتیازها','هر عبارت در یک خط و امتیاز بعد از | — مثال: امتیاز روزانه|10','textarea'],
     ['daily_points_reset_hours','بازه دریافت مجدد','پس از چند ساعت هر عبارت دوباره امتیاز بدهد','number'],
     ['daily_points_reward_message','پیام دریافت امتیاز','متغیرها: {amount}، {points}، {phrase}','textarea'],
-    ['level_editor','نام‌ها و آستانه‌های سطح‌ها','جدول زیر را پر کنید؛ سقف امتیاز 1000 و سقف پیام 50000؛ جمع نمره از 0 تا 1000 است','level-editor'],
+    ['manual_points_message','پیام تغییر دستی امتیاز','متغیرها: {name}، {amount}، {points}، {action}','textarea'],
+    ['level_editor','نام‌ها و آستانه‌های سطح‌ها','جدول زیر را پر کنید؛ آستانه‌ها بر اساس نمره کل و از ۰ تا حداکثر نمره تنظیم می‌شوند','level-editor'],
     ['level_max_score','حداکثر نمره کل','بیشترین نمره قابل دریافت؛ مثال 1000','number'],
     ['level_points_cap','سقف امتیاز','برای دریافت امتیاز کامل؛ مثال 1000','number'],
     ['level_messages_cap','سقف تعداد پیام','برای دریافت امتیاز کامل پیام؛ مثال 50000','number'],
@@ -181,13 +182,13 @@ function renderCategory(category,s){
     if(type==='level-editor'){
       const names=(s.level_names || 'تازه وارد,اشرار,شر اعظم,تابو شکن,عاصی,رادیکال,فامیل,ساواکی').split(',').map(v=>v.trim()).filter(Boolean);
       const maxScoreInput=Number(s.level_max_score||1000);
-      const thresholds=(s.level_thresholds || '0,125,250,375,500,625,750,1000').split(',').map(v=>Math.round(Number(v.trim())*maxScoreInput/1000)).filter(v=>Number.isFinite(v));
+      const thresholds=(s.level_thresholds || '0,125,250,375,500,625,750,1000').split(',').map(v=>Number(v.trim())).filter(v=>Number.isFinite(v));
       const count=Math.max(names.length,thresholds.length);
       const palette=['#7c6ef0','#8d62d9','#b56ca7','#e16f78','#ef9168','#d6a33b','#5ba488','#4b91bd','#6f7bce','#9c65b7'];
       const rows=Array.from({length:count},(_,i)=>{
         const threshold=thresholds[i] ?? (i===0?0:i*125);
         const next=thresholds[i+1];
-        const progress=thresholds.length>1?Math.round(threshold/1000*100):0;
+        const progress=thresholds.length>1?Math.round(threshold/maxScoreInput*100):0;
         return `<article class="level-row" data-level-index="${i}" style="--level-color:${palette[i%palette.length]}">
           <div class="level-position"><span>${i+1}</span></div>
           <div class="level-main"><label>نام سطح</label><input class="level-name" value="${escapeHtml(names[i] || '')}" placeholder="نام سطح"></div>
