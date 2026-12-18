@@ -6,10 +6,17 @@ from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from backend.app.core.config import settings as app_settings
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from bot.services.ai_quota import reset_time_label, try_consume
 from bot.services.gemini import ask_gemini
+from bot.services.shahin_wiki import (
+    build_context_block,
+    fetch_shahin_discography,
+    looks_music_related,
+)
+from bot.services.web_search import needs_web_search, tavily_search
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -122,6 +129,46 @@ def map_ai_error(code: str, settings=None) -> str:
     return "خطا در ارتباط با هوش مصنوعی. بعداً دوباره تلاش کن."
 
 
+async def build_enriched_system_prompt(base_prompt: str, user_prompt: str) -> str:
+    """ویکی شاهین + در صورت نیاز نتایج Tavily را به system prompt اضافه می‌کند."""
+    system_prompt = (base_prompt or "").strip()
+    extra_parts: list[str] = []
+
+    # موسیقی / شاهین → ویکی
+    if looks_music_related(user_prompt) or ("شاهین" in user_prompt) or ("نجفی" in user_prompt):
+        try:
+            disco = await fetch_shahin_discography()
+            extra_parts.append(build_context_block(disco))
+        except Exception:
+            logger.exception("wiki context failed")
+
+    # سرچ وب (Tavily)
+    web_on = bool(getattr(app_settings, "AI_WEB_SEARCH_ENABLED", True))
+    if web_on and needs_web_search(user_prompt):
+        try:
+            search_text = await tavily_search(user_prompt, max_results=5)
+            if search_text:
+                extra_parts.append(
+                    "[نتایج جستجوی وب — فقط در صورت مرتبط بودن استفاده کن؛ "
+                    "چیزی خارج از این اختراع نکن]\n"
+                    + search_text
+                )
+        except Exception:
+            logger.exception("web search context failed")
+
+    if extra_parts:
+        system_prompt = (system_prompt + "\n\n" + "\n\n".join(extra_parts)).strip()
+    return system_prompt
+
+
+async def reply_ai_answer(message: Message, status_msg: Message, text: str) -> None:
+    text = (text or "")[:4000]
+    try:
+        await status_msg.edit_text(text)
+    except Exception:
+        await message.reply(text)
+
+
 @router.message(IsGroupAiRequest())
 async def ai_group_handler(message: Message):
     if not message.from_user:
@@ -146,21 +193,15 @@ async def ai_group_handler(message: Message):
         return
 
     status = await message.reply("در حال فکر کردن...")
-    system_prompt = getattr(settings, "ai_system_prompt", None) or ""
-    ok, result = await ask_gemini(prompt, system_prompt)
+    base_prompt = getattr(settings, "ai_system_prompt", None) or ""
+    system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
 
+    ok, result = await ask_gemini(prompt, system_prompt)
     if not ok:
-        text = map_ai_error(result, settings)
-        try:
-            await status.edit_text(text)
-        except Exception:
-            await message.reply(text)
+        await reply_ai_answer(message, status, map_ai_error(result, settings))
         return
 
-    try:
-        await status.edit_text(result[:4000])
-    except Exception:
-        await message.reply(result[:4000])
+    await reply_ai_answer(message, status, result)
 
 
 @router.message(IsPrivateAiRequest())
@@ -191,20 +232,12 @@ async def ai_private_handler(message: Message):
         return
 
     status = await message.reply("در حال فکر کردن...")
-    ok, result = await ask_gemini(
-        prompt,
-        "تو یک دستیار مفید هستی. کوتاه و به فارسی جواب بده.",
-    )
+    base_prompt = "تو یک دستیار مفید هستی. کوتاه و به فارسی جواب بده."
+    system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
 
+    ok, result = await ask_gemini(prompt, system_prompt)
     if not ok:
-        err = map_ai_error(result, None)
-        try:
-            await status.edit_text(err)
-        except Exception:
-            await message.reply(err)
+        await reply_ai_answer(message, status, map_ai_error(result, None))
         return
 
-    try:
-        await status.edit_text(result[:4000])
-    except Exception:
-        await message.reply(result[:4000])
+    await reply_ai_answer(message, status, result)

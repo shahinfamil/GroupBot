@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     USERBOT_ENABLED: bool = True
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-flash-lite-latest"
-
+    TAVILY_API_KEY: str = ""
+    AI_WEB_SEARCH_ENABLED: bool = True
 
     @field_validator("DATABASE_URL")
     @classmethod
