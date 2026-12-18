@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Filter
@@ -22,8 +23,16 @@ def normalize(text: str) -> str:
 def custom_trigger_matches(triggers: str, text: str, prefix_match: bool) -> bool:
     normalized_triggers = (normalize(trigger) for trigger in triggers.splitlines())
     if prefix_match:
-        return any(trigger and text.startswith(trigger) for trigger in normalized_triggers)
-    return any(trigger and trigger in text for trigger in normalized_triggers)
+        return any(
+            trigger
+            and re.match(rf"^{re.escape(trigger)}(?!\w)", text) is not None
+            for trigger in normalized_triggers
+        )
+    return any(
+        trigger
+        and re.search(rf"(?<!\w){re.escape(trigger)}(?!\w)", text) is not None
+        for trigger in normalized_triggers
+    )
 
 
 async def load_custom_rules(chat_id: int):
