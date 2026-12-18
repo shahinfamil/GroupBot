@@ -25,9 +25,11 @@ async def main():
 
     from bot.middlewares.settings import GroupSettingsMiddleware
     from bot.middlewares.enforce import AntiFloodMiddleware, EnforceMiddleware
+    from bot.middlewares.message_count import MessageCountMiddleware
 
     dp.message.middleware(GroupSettingsMiddleware(ttl_seconds=0))
     dp.message.middleware(AntiFloodMiddleware())
+    dp.message.middleware(MessageCountMiddleware())
     dp.message.outer_middleware(EnforceMiddleware())
 
     dp.include_router(main_router)
@@ -38,7 +40,7 @@ async def main():
         userbot_client = await start_userbot_listener()
     except Exception as exc:
         logger.warning(
-            "Userbot listener unavailable; continuing with bot API only: %s",
+            "Userbot unavailable; continuing with bot API only: %s",
             exc,
         )
         userbot_client = None
