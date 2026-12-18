@@ -1,3 +1,5 @@
+import re
+
 from aiogram.filters import Filter
 from aiogram import F, Router
 from aiogram.types import Message
@@ -59,6 +61,101 @@ PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 def persian_number(value: int) -> str:
     text = f"{value:,}".replace(",", "٬")
     return text.translate(PERSIAN_DIGITS)
+
+
+MAX_POINTS_BALANCE = 2_147_483_647
+
+
+def parse_manual_points_change(text: str | None) -> int | None:
+    if not text:
+        return None
+
+    normalized = text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip()
+    if not re.fullmatch(r"[+-]\d+", normalized):
+        return None
+    if len(normalized) > 11:
+        return None
+
+    amount = int(normalized)
+    if amount == 0 or abs(amount) > MAX_POINTS_BALANCE:
+        return None
+    return amount
+
+
+class IsManualPointsAdjustment(Filter):
+    async def __call__(self, message: Message) -> bool:
+        return bool(message.reply_to_message and parse_manual_points_change(message.text))
+
+
+@router.message(
+    F.chat.type.in_({"group", "supergroup"}),
+    IsManualPointsAdjustment(),
+)
+async def adjust_member_points(message: Message, bot):
+    if not message.from_user or not message.reply_to_message or not message.reply_to_message.from_user:
+        return
+
+    target = message.reply_to_message.from_user
+    if target.is_bot:
+        await message.reply("امتیازدهی به ربات‌ها امکان‌پذیر نیست.", parse_mode=None)
+        return
+
+    try:
+        admin = await bot.get_chat_member(message.chat.id, message.from_user.id)
+    except Exception:
+        await message.reply("امکان بررسی دسترسی شما وجود ندارد؛ دوباره تلاش کنید.", parse_mode=None)
+        return
+
+    if admin.status not in ("creator", "administrator"):
+        await message.reply("فقط ادمین‌ها می‌توانند امتیاز اعضا را تغییر دهند.", parse_mode=None)
+        return
+
+    amount = parse_manual_points_change(message.text)
+    if amount is None:
+        return
+
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(GroupMember).where(
+                GroupMember.group_chat_id == message.chat.id,
+                GroupMember.user_telegram_id == target.id,
+            )
+        )
+        member = result.scalar_one_or_none()
+        if member is None:
+            member = GroupMember(
+                group_chat_id=message.chat.id,
+                user_telegram_id=target.id,
+                username=target.username,
+                first_name=target.first_name,
+                last_name=target.last_name,
+                role="member",
+                status="active",
+                points=0,
+            )
+            session.add(member)
+
+        current_points = int(member.points or 0)
+        new_points = max(0, current_points + amount)
+        if new_points > MAX_POINTS_BALANCE:
+            await message.reply("امتیاز عضو از حداکثر مقدار مجاز بیشتر می‌شود.", parse_mode=None)
+            return
+
+        member.points = new_points
+        await session.commit()
+
+    changed_amount = abs(new_points - current_points)
+    if changed_amount == 0:
+        result_text = f"امتیاز {target.full_name} از قبل صفر است؛ تغییری اعمال نشد."
+    elif amount > 0:
+        result_text = f"{persian_number(changed_amount)} امتیاز به {target.full_name} اضافه شد."
+    else:
+        result_text = f"{persian_number(changed_amount)} امتیاز از امتیاز {target.full_name} کم شد."
+    await message.reply(
+        f"✅ {result_text}\n"
+        f"امتیاز فعلی: {persian_number(new_points)}",
+        parse_mode=None,
+    )
 
 
 def build_leaderboard_template(template: str | None, default_title: str, rows: list[str]) -> str:
