@@ -133,3 +133,18 @@ class GroupSettings(Base):
 
     # رابطه
     group: Mapped["Group"] = relationship("Group", back_populates="settings")
+    
+    # ========== هوش مصنوعی ==========
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    ai_group_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    ai_only_reply: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    ai_daily_limit: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
+    ai_trigger_prefix: Mapped[str] = mapped_column(String(50), default="هوشمند")
+    ai_system_prompt: Mapped[str] = mapped_column(
+        Text,
+        default="تو یک دستیار مفید داخل گروه تلگرام هستی. کوتاه و به فارسی جواب بده.",
+    )
+    ai_quota_message: Mapped[str] = mapped_column(
+        Text,
+        default="کوپن هوش مصنوعی‌ات تموم شده.\nتا ساعت {reset_time} صبر کن، بعد دوباره می‌تونی استفاده کنی.",
+    )

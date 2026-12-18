@@ -84,6 +84,13 @@ class GroupSettingsUpdate(BaseModel):
     custom_replies_enabled: Optional[bool] = None
     custom_replies_prefix_match: Optional[bool] = None
     custom_replies: Optional[str] = Field(default=None, max_length=10000)
+    ai_enabled: Optional[bool] = None
+    ai_group_enabled: Optional[bool] = None
+    ai_only_reply: Optional[bool] = None
+    ai_daily_limit: Optional[int] = Field(default=None, ge=1, le=500)
+    ai_trigger_prefix: Optional[str] = Field(default=None, max_length=50)
+    ai_system_prompt: Optional[str] = Field(default=None, max_length=4000)
+    ai_quota_message: Optional[str] = Field(default=None, max_length=2000)
 
     @field_validator(
         "welcome_delete_after",
@@ -222,6 +229,13 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "custom_replies_enabled": s.custom_replies_enabled,
             "custom_replies_prefix_match": s.custom_replies_prefix_match,
             "custom_replies": s.custom_replies or "[]",
+            "ai_enabled": getattr(s, "ai_enabled", False),
+            "ai_group_enabled": getattr(s, "ai_group_enabled", False),
+            "ai_only_reply": getattr(s, "ai_only_reply", True),
+            "ai_daily_limit": getattr(s, "ai_daily_limit", 20),
+            "ai_trigger_prefix": getattr(s, "ai_trigger_prefix", None) or "هوشمند",
+            "ai_system_prompt": getattr(s, "ai_system_prompt", None) or "",
+            "ai_quota_message": getattr(s, "ai_quota_message", None) or "",
         } if s else None
     }
 
