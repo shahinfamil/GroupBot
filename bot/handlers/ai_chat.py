@@ -1,6 +1,7 @@
 import logging
 
-from aiogram import F, Router
+from aiogram import Router
+from aiogram.filters import Filter
 from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -27,113 +28,183 @@ async def load_group_ai_settings(chat_id: int):
         return group.settings
 
 
-def extract_prompt(message: Message, prefix: str) -> str | None:
-    text = (message.text or message.caption or "").strip()
-    if not text:
-        return None
+class IsGroupAiRequest(Filter):
+    """فقط وقتی پیام واقعاً درخواست AI است True می‌شود."""
 
+    async def __call__(self, message: Message) -> bool:
+        if not message.from_user or message.from_user.is_bot:
+            return False
+        if message.chat.type not in ("group", "supergroup"):
+            return False
+
+        text = (message.text or message.caption or "").strip()
+        if not text:
+            return False
+
+        settings = await load_group_ai_settings(message.chat.id)
+        if not settings or not getattr(settings, "ai_enabled", False):
+            return False
+        if not getattr(settings, "ai_group_enabled", False):
+            return False
+
+        prefix = (getattr(settings, "ai_trigger_prefix", None) or "هوشمند").strip()
+        only_reply = bool(getattr(settings, "ai_only_reply", True))
+        lower = text.lower()
+        p = prefix.lower()
+
+        replied_to_bot = bool(
+            message.reply_to_message
+            and message.reply_to_message.from_user
+            and message.reply_to_message.from_user.is_bot
+        )
+
+        if only_reply:
+            if replied_to_bot:
+                return True
+            return lower.startswith(p)
+
+        return lower.startswith(p)
+
+
+class IsPrivateAiRequest(Filter):
+    async def __call__(self, message: Message) -> bool:
+        if not message.from_user or message.from_user.is_bot:
+            return False
+        if message.chat.type != "private":
+            return False
+        text = (message.text or "").strip()
+        if not text:
+            return False
+        lower = text.lower()
+        if lower.startswith("/ai"):
+            return True
+        if lower.startswith("هوشمند"):
+            return True
+        return False
+
+
+def extract_group_prompt(message: Message, prefix: str) -> str:
+    text = (message.text or message.caption or "").strip()
     prefix = (prefix or "هوشمند").strip()
     lower = text.lower()
     p = prefix.lower()
 
-    # ریپلای روی ربات: کل متن سوال است
-    if message.reply_to_message and message.reply_to_message.from_user:
-        if message.reply_to_message.from_user.is_bot:
-            # اگر با پیشوند شروع شده، پیشوند را بردار
-            if lower.startswith(p):
-                return text[len(prefix):].strip() or text
-            return text
+    if (
+        message.reply_to_message
+        and message.reply_to_message.from_user
+        and message.reply_to_message.from_user.is_bot
+    ):
+        if lower.startswith(p):
+            rest = text[len(prefix) :].strip(" \n\t:：-")
+            return rest or text
+        return text
 
     if lower.startswith(p):
-        rest = text[len(prefix):].strip(" \n\t:：-")
-        return rest or None
-
-    return None
+        return text[len(prefix) :].strip(" \n\t:：-")
+    return text
 
 
-@router.message(F.chat.type.in_({"group", "supergroup"}))
+def map_ai_error(code: str, settings=None) -> str:
+    if code == "rate_limit":
+        if settings is not None:
+            return getattr(settings, "ai_rate_limit_message", None) or (
+                "الان سهمیه سرویس هوش مصنوعی پر است. کمی بعد دوباره تلاش کن."
+            )
+        return "الان سهمیه سرویس هوش مصنوعی پر است. کمی بعد دوباره تلاش کن."
+
+    if code == "no_key":
+        return "کلید Gemini روی سرور تنظیم نشده است."
+
+    if settings is not None:
+        return getattr(settings, "ai_error_message", None) or (
+            "خطا در ارتباط با هوش مصنوعی. بعداً دوباره تلاش کن."
+        )
+    return "خطا در ارتباط با هوش مصنوعی. بعداً دوباره تلاش کن."
+
+
+@router.message(IsGroupAiRequest())
 async def ai_group_handler(message: Message):
-    if not message.from_user or message.from_user.is_bot:
+    if not message.from_user:
         return
 
     settings = await load_group_ai_settings(message.chat.id)
-    if not settings or not getattr(settings, "ai_enabled", False):
-        return
-    if not getattr(settings, "ai_group_enabled", False):
+    if not settings:
         return
 
     prefix = getattr(settings, "ai_trigger_prefix", None) or "هوشمند"
-    only_reply = bool(getattr(settings, "ai_only_reply", True))
-
-    if only_reply:
-        if not (
-            message.reply_to_message
-            and message.reply_to_message.from_user
-            and message.reply_to_message.from_user.is_bot
-        ):
-            # بدون ریپلای فقط اگر با پیشوند شروع شود هم می‌توانی اجازه بدهی:
-            text = (message.text or "").strip().lower()
-            if not text.startswith(prefix.strip().lower()):
-                return
-
-    prompt = extract_prompt(message, prefix)
+    prompt = extract_group_prompt(message, prefix)
     if not prompt:
         return
 
     limit = int(getattr(settings, "ai_daily_limit", 20) or 20)
-    ok, used = await try_consume(message.from_user.id, limit)
-    if not ok:
+    ok_quota, _used = await try_consume(message.from_user.id, limit)
+    if not ok_quota:
         tmpl = getattr(settings, "ai_quota_message", None) or (
             "کوپن هوش مصنوعی‌ات تموم شده.\nتا ساعت {reset_time} صبر کن."
         )
-        await message.reply(
-            tmpl.replace("{reset_time}", reset_time_label())
-        )
+        await message.reply(tmpl.replace("{reset_time}", reset_time_label()))
         return
 
     status = await message.reply("در حال فکر کردن...")
     system_prompt = getattr(settings, "ai_system_prompt", None) or ""
-    answer = await ask_gemini(prompt, system_prompt)
+    ok, result = await ask_gemini(prompt, system_prompt)
+
+    if not ok:
+        text = map_ai_error(result, settings)
+        try:
+            await status.edit_text(text)
+        except Exception:
+            await message.reply(text)
+        return
+
     try:
-        await status.edit_text(answer[:4000])
+        await status.edit_text(result[:4000])
     except Exception:
-        await message.reply(answer[:4000])
+        await message.reply(result[:4000])
 
 
-@router.message(F.chat.type == "private")
+@router.message(IsPrivateAiRequest())
 async def ai_private_handler(message: Message):
-    if not message.from_user or message.from_user.is_bot:
-        return
-    if not message.text:
+    if not message.from_user:
         return
 
-    # در پیوی: با پیشوند پیش‌فرض یا هر متنی بعد از /ai
-    text = message.text.strip()
-    prompt = None
-    if text.startswith("/ai"):
-        prompt = text[3:].strip() or None
+    text = (message.text or "").strip()
+    lower = text.lower()
+
+    if lower.startswith("/ai"):
+        prompt = text[3:].strip()
+    elif lower.startswith("هوشمند"):
+        prompt = text[len("هوشمند") :].strip(" \n\t:：-")
     else:
-        # بدون پیشوند هم در پیوی جواب بده (اختیاری)
-        prompt = text
+        return
 
     if not prompt:
+        await message.reply("بعد از دستور سوالت را بنویس.\nمثال: /ai هوا امروز چطوره؟")
         return
 
-    # تنظیمات سراسری ساده برای پیوی
     limit = 20
-    ok, used = await try_consume(message.from_user.id, limit)
-    if not ok:
+    ok_quota, _used = await try_consume(message.from_user.id, limit)
+    if not ok_quota:
         await message.reply(
             f"کوپن هوش مصنوعی‌ات تموم شده.\nتا ساعت {reset_time_label()} صبر کن."
         )
         return
 
     status = await message.reply("در حال فکر کردن...")
-    answer = await ask_gemini(
+    ok, result = await ask_gemini(
         prompt,
         "تو یک دستیار مفید هستی. کوتاه و به فارسی جواب بده.",
     )
+
+    if not ok:
+        err = map_ai_error(result, None)
+        try:
+            await status.edit_text(err)
+        except Exception:
+            await message.reply(err)
+        return
+
     try:
-        await status.edit_text(answer[:4000])
+        await status.edit_text(result[:4000])
     except Exception:
-        await message.reply(answer[:4000])
+        await message.reply(result[:4000])

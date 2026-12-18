@@ -91,6 +91,8 @@ class GroupSettingsUpdate(BaseModel):
     ai_trigger_prefix: Optional[str] = Field(default=None, max_length=50)
     ai_system_prompt: Optional[str] = Field(default=None, max_length=4000)
     ai_quota_message: Optional[str] = Field(default=None, max_length=2000)
+    ai_error_message: Optional[str] = Field(default=None, max_length=2000)
+    ai_rate_limit_message: Optional[str] = Field(default=None, max_length=2000)
 
     @field_validator(
         "welcome_delete_after",
@@ -236,6 +238,8 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "ai_trigger_prefix": getattr(s, "ai_trigger_prefix", None) or "هوشمند",
             "ai_system_prompt": getattr(s, "ai_system_prompt", None) or "",
             "ai_quota_message": getattr(s, "ai_quota_message", None) or "",
+            "ai_error_message": getattr(s, "ai_error_message", None) or "",
+            "ai_rate_limit_message": getattr(s, "ai_rate_limit_message", None) or "",
         } if s else None
     }
 

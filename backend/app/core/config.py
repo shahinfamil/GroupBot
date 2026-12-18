@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     USERBOT_SESSION_NAME: str = "shn_userbot"
     USERBOT_ENABLED: bool = True
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+    GEMINI_MODEL: str = "gemini-flash-lite-latest"
 
 
     @field_validator("DATABASE_URL")

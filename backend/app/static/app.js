@@ -120,6 +120,9 @@ locks: [
     ['ai_trigger_prefix', 'پیشوند دستور', 'مثلاً: هوشمند — کاربر بنویسد: هوشمند سوال من', 'text'],
     ['ai_system_prompt', 'دستور سیستم (شخصیت ربات)', 'توضیح بده ربات چطور جواب بدهد', 'textarea'],
     ['ai_quota_message', 'پیام اتمام کوپن', 'وقتی سقف تمام شود. متغیر: {reset_time}', 'textarea'],
+    ['ai_quota_message', 'پیام اتمام کوپن کاربر', 'متغیر: {reset_time}', 'textarea'],
+    ['ai_error_message', 'پیام خطای عمومی', 'وقتی API یا شبکه خطا بدهد', 'textarea'],
+    ['ai_rate_limit_message', 'پیام پر شدن سهمیه Gemini', 'خطای 429 از سمت گوگل', 'textarea'],
   ],
 };
 

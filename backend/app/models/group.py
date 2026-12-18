@@ -148,3 +148,11 @@ class GroupSettings(Base):
         Text,
         default="کوپن هوش مصنوعی‌ات تموم شده.\nتا ساعت {reset_time} صبر کن، بعد دوباره می‌تونی استفاده کنی.",
     )
+    ai_error_message: Mapped[str] = mapped_column(
+        Text,
+        default="خطا در ارتباط با هوش مصنوعی. بعداً دوباره تلاش کن.",
+    )
+    ai_rate_limit_message: Mapped[str] = mapped_column(
+        Text,
+        default="الان سهمیه سرویس هوش مصنوعی پر است. کمی بعد دوباره تلاش کن.",
+    )
