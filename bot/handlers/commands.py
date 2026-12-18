@@ -160,19 +160,20 @@ async def adjust_member_points(message: Message, bot):
     template = getattr(group_settings, "manual_points_message", None) or (
         "✅ {amount} امتیاز {action} برای {name}.\nامتیاز فعلی: {points}"
     )
+    target_mention = target.mention_html()
     try:
         response = template.format(
-            name=target.full_name,
+            name=target_mention,
             amount=persian_number(changed_amount),
             points=persian_number(new_points),
             action=action,
         )
     except (KeyError, ValueError):
         response = (
-            f"✅ {persian_number(changed_amount)} امتیاز {action} برای {target.full_name}.\n"
+            f"✅ {persian_number(changed_amount)} امتیاز {action} برای {target_mention}.\n"
             f"امتیاز فعلی: {persian_number(new_points)}"
         )
-    await message.reply(response, parse_mode=None)
+    await message.reply(response, parse_mode="HTML")
 
 
 def build_leaderboard_template(template: str | None, default_title: str, rows: list[str]) -> str:
