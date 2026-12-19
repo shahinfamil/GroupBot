@@ -112,7 +112,7 @@ locks: [
     ['custom_replies_prefix_match','تطبیق پیشوندی','فقط وقتی پیام با یکی از عبارت‌های محرک شروع شود پاسخ بده؛ در حالت خاموش، عبارت در هر جای پیام پیدا شود کافی است','toggle'],
     ['custom_replies_editor','قوانین پاسخ سفارشی','متغیرها: {tag} تگ فرستنده، {target_tag} تگ فرد ریپلای‌شده، {name} نام، {username} یوزرنیم، {id} آیدی','custom-replies']
   ],
-  ai: [
+    ai: [
     ['ai_enabled', 'فعال‌سازی هوش مصنوعی', 'چت با Gemini از طریق ربات', 'toggle'],
     ['ai_group_enabled', 'فعال در گروه', 'اگر خاموش باشد فقط در چت خصوصی با ربات کار می‌کند', 'toggle'],
     ['ai_only_reply', 'فقط با ریپلای روی ربات', 'در گروه فقط وقتی روی پیام ربات ریپلای شود جواب می‌دهد', 'toggle'],
@@ -120,9 +120,13 @@ locks: [
     ['ai_trigger_prefix', 'پیشوند دستور', 'مثلاً: هوشمند — کاربر بنویسد: هوشمند سوال من', 'text'],
     ['ai_system_prompt', 'دستور سیستم (شخصیت ربات)', 'توضیح بده ربات چطور جواب بدهد', 'textarea'],
     ['ai_quota_message', 'پیام اتمام کوپن', 'وقتی سقف تمام شود. متغیر: {reset_time}', 'textarea'],
-    ['ai_quota_message', 'پیام اتمام کوپن کاربر', 'متغیر: {reset_time}', 'textarea'],
     ['ai_error_message', 'پیام خطای عمومی', 'وقتی API یا شبکه خطا بدهد', 'textarea'],
     ['ai_rate_limit_message', 'پیام پر شدن سهمیه Gemini', 'خطای 429 از سمت گوگل', 'textarea'],
+    ['research_credits_enabled', 'کردیت تحقیق', 'محدود کردن تحقیق عمیق با کردیت روزانه و تبدیل امتیاز', 'toggle'],
+    ['research_daily_free', 'کردیت رایگان روزانه تحقیق', 'مثلاً ۵ — فقط برای /research و «تحقیق کن»', 'number'],
+    ['research_points_per_credit', 'امتیاز لازم برای ۱ کردیت', 'مثلاً ۱۰ امتیاز = ۱ کردیت تحقیق', 'number'],
+    ['research_no_credit_message', 'پیام تمام شدن کردیت تحقیق', 'متغیرها: {free_left} {free_daily} {credits} {points_per_credit}', 'textarea'],
+    ['research_convert_message', 'پیام تبدیل امتیاز به کردیت', 'متغیرها: {credits} {points_spent} {points} {total_credits}', 'textarea'],
   ],
 };
 

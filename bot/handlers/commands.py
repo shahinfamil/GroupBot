@@ -403,3 +403,59 @@ async def group_stats_command(message: Message, bot):
 
     text = "\u200f" + "\n".join(lines)
     await message.reply(text, parse_mode=None)
+    
+    
+# ---------- کردیت تحقیق ----------
+class IsResearchCreditCommand(Filter):
+    async def __call__(self, message: Message) -> bool:
+        if not message.text or not message.from_user:
+            return False
+        if message.chat.type not in ("group", "supergroup"):
+            return False
+        n = normalize(message.text)
+        if n in {"کردیت", "کردیت تحقیق", "credit", "research credit"}:
+            return True
+        if n.startswith("تبدیل کردیت"):
+            return True
+        if n.startswith("convert credit"):
+            return True
+        return False
+
+@router.message(IsResearchCreditCommand())
+async def research_credit_handler(message: Message):
+    if not message.from_user:
+        return
+
+    from bot.services.research_credits import (
+        convert_points_to_credits,
+        format_balance_message,
+        get_balance,
+        load_group_settings,
+    )
+
+    settings = await load_group_settings(message.chat.id)
+    if settings is None:
+        return
+    if not bool(getattr(settings, "research_credits_enabled", True)):
+        await message.reply("سیستم کردیت تحقیق در این گروه خاموش است.")
+        return
+
+    text = normalize(message.text or "")
+
+    if text in {"کردیت", "کردیت تحقیق", "credit", "research credit"}:
+        bal = await get_balance(message.chat.id, message.from_user.id, settings)
+        await message.reply(format_balance_message(bal))
+        return
+
+    count = 1
+    m = re.search(r"(\d+)", message.text or "")
+    if m:
+        count = max(1, min(100, int(m.group(1))))
+
+    ok, msg, _bal = await convert_points_to_credits(
+        message.chat.id,
+        message.from_user.id,
+        credit_count=count,
+        settings=settings,
+    )
+    await message.reply(msg)

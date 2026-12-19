@@ -156,3 +156,32 @@ class GroupSettings(Base):
         Text,
         default="الان سهمیه سرویس هوش مصنوعی پر است. کمی بعد دوباره تلاش کن.",
     )
+
+    # ========== کردیت تحقیق (You Research) ==========
+    research_credits_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true"
+    )
+    research_daily_free: Mapped[int] = mapped_column(
+        Integer, default=5, server_default="5"
+    )
+    research_points_per_credit: Mapped[int] = mapped_column(
+        Integer, default=10, server_default="10"
+    )
+    research_no_credit_message: Mapped[str] = mapped_column(
+        Text,
+        default=(
+            "کردیت تحقیق نداری.\n"
+            "سهمیه رایگان روزانه: {free_left}/{free_daily}\n"
+            "کردیت خریداری‌شده: {credits}\n"
+            "برای تبدیل امتیاز: تبدیل کردیت"
+        ),
+    )
+    research_convert_message: Mapped[str] = mapped_column(
+        Text,
+        default=(
+            "✅ {credits} کردیت تحقیق اضافه شد.\n"
+            "امتیاز کم‌شده: {points_spent}\n"
+            "امتیاز باقی: {points}\n"
+            "کردیت کل: {total_credits}"
+        ),
+    )

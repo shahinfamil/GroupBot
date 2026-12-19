@@ -9,8 +9,13 @@ from sqlalchemy.orm import selectinload
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from bot.services.ai_quota import reset_time_label, try_consume
+from bot.services.ai_memory import append_turn, clear_history, get_history
 from bot.services.gemini import ask_gemini
-from bot.services.web_search import fetch_web_context, route_web
+from bot.services.research_credits import (
+    format_no_credit_message,
+    try_consume_research,
+)
+from bot.services.web_search import WebRoute, fetch_web_context, route_web
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -30,8 +35,6 @@ async def load_group_ai_settings(chat_id: int):
 
 
 class IsGroupAiRequest(Filter):
-    """فقط وقتی پیام واقعاً درخواست AI است True می‌شود."""
-
     async def __call__(self, message: Message) -> bool:
         if not message.from_user or message.from_user.is_bot:
             return False
@@ -124,7 +127,6 @@ def map_ai_error(code: str, settings=None) -> str:
 
 
 async def build_enriched_system_prompt(base_prompt: str, user_prompt: str) -> str:
-    """در صورت نیاز You Search/Research را به system prompt اضافه می‌کند."""
     system_prompt = (base_prompt or "").strip()
     extra_parts: list[str] = []
 
@@ -174,15 +176,32 @@ async def ai_group_handler(message: Message):
         await message.reply(tmpl.replace("{reset_time}", reset_time_label()))
         return
 
-    status = await message.reply("در حال تحقیق و فکر کردن...")
+    low_prompt = prompt.strip().lower()
+    if low_prompt in {"پاک", "پاک کن", "فراموش کن", "/reset", "reset", "new"}:
+        await clear_history(message.chat.id, message.from_user.id)
+        await message.reply("حافظه این گفتگو پاک شد. از اول شروع کن.")
+        return
+
+    route = route_web(prompt)
+    if route == WebRoute.RESEARCH:
+        ok_res, bal = await try_consume_research(
+            message.chat.id, message.from_user.id, settings
+        )
+        if not ok_res:
+            await message.reply(format_no_credit_message(settings, bal))
+            return
+
+    status = await message.reply("در حال فکر کردن...")
     base_prompt = getattr(settings, "ai_system_prompt", None) or ""
     system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
+    history = await get_history(message.chat.id, message.from_user.id)
 
-    ok, result = await ask_gemini(prompt, system_prompt)
+    ok, result = await ask_gemini(prompt, system_prompt, history=history)
     if not ok:
         await reply_ai_answer(message, status, map_ai_error(result, settings))
         return
 
+    await append_turn(message.chat.id, message.from_user.id, prompt, result)
     await reply_ai_answer(message, status, result)
 
 
@@ -213,13 +232,24 @@ async def ai_private_handler(message: Message):
         )
         return
 
-    status = await message.reply("در حال تحقیق و فکر کردن...")
-    base_prompt = "تو یک دستیار مفید هستی. کوتاه و به فارسی جواب بده."
-    system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
+    low_prompt = prompt.strip().lower()
+    if low_prompt in {"پاک", "پاک کن", "فراموش کن", "/reset", "reset", "new"}:
+        await clear_history(message.chat.id, message.from_user.id)
+        await message.reply("حافظه این گفتگو پاک شد. از اول شروع کن.")
+        return
 
-    ok, result = await ask_gemini(prompt, system_prompt)
+    status = await message.reply("در حال فکر کردن...")
+    base_prompt = (
+        "تو یک دستیار مفید هستی. کوتاه و به فارسی جواب بده. "
+        "به پیام‌های قبلی همین گفتگو توجه کن."
+    )
+    system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
+    history = await get_history(message.chat.id, message.from_user.id)
+
+    ok, result = await ask_gemini(prompt, system_prompt, history=history)
     if not ok:
         await reply_ai_answer(message, status, map_ai_error(result, None))
         return
 
+    await append_turn(message.chat.id, message.from_user.id, prompt, result)
     await reply_ai_answer(message, status, result)

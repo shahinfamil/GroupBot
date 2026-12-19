@@ -93,6 +93,11 @@ class GroupSettingsUpdate(BaseModel):
     ai_quota_message: Optional[str] = Field(default=None, max_length=2000)
     ai_error_message: Optional[str] = Field(default=None, max_length=2000)
     ai_rate_limit_message: Optional[str] = Field(default=None, max_length=2000)
+    research_credits_enabled: Optional[bool] = None
+    research_daily_free: Optional[int] = Field(default=None, ge=0, le=100)
+    research_points_per_credit: Optional[int] = Field(default=None, ge=1, le=100000)
+    research_no_credit_message: Optional[str] = Field(default=None, max_length=2000)
+    research_convert_message: Optional[str] = Field(default=None, max_length=2000)
 
     @field_validator(
         "welcome_delete_after",
@@ -240,7 +245,13 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "ai_quota_message": getattr(s, "ai_quota_message", None) or "",
             "ai_error_message": getattr(s, "ai_error_message", None) or "",
             "ai_rate_limit_message": getattr(s, "ai_rate_limit_message", None) or "",
+            "research_credits_enabled": getattr(s, "research_credits_enabled", True),
+            "research_daily_free": getattr(s, "research_daily_free", 5),
+            "research_points_per_credit": getattr(s, "research_points_per_credit", 10),
+            "research_no_credit_message": getattr(s, "research_no_credit_message", None) or "",
+            "research_convert_message": getattr(s, "research_convert_message", None) or "",
         } if s else None
+        
     }
 
 
