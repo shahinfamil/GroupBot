@@ -16,7 +16,7 @@ from bot.services.shahin_wiki import (
     fetch_shahin_discography,
     looks_music_related,
 )
-from bot.services.web_search import needs_web_search, tavily_search
+from bot.services.web_search import needs_web_search, tavily_research
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -130,11 +130,11 @@ def map_ai_error(code: str, settings=None) -> str:
 
 
 async def build_enriched_system_prompt(base_prompt: str, user_prompt: str) -> str:
-    """ویکی شاهین + در صورت نیاز نتایج Tavily را به system prompt اضافه می‌کند."""
+    """ویکی شاهین + در صورت نیاز Tavily Research را به system prompt اضافه می‌کند."""
     system_prompt = (base_prompt or "").strip()
     extra_parts: list[str] = []
 
-    # موسیقی / شاهین → ویکی
+    # موسیقی / شاهین → ویکی + لیست پشتیبان
     if looks_music_related(user_prompt) or ("شاهین" in user_prompt) or ("نجفی" in user_prompt):
         try:
             disco = await fetch_shahin_discography()
@@ -142,19 +142,18 @@ async def build_enriched_system_prompt(base_prompt: str, user_prompt: str) -> st
         except Exception:
             logger.exception("wiki context failed")
 
-    # سرچ وب (Tavily)
-    web_on = bool(getattr(app_settings, "AI_WEB_SEARCH_ENABLED", True))
-    if web_on and needs_web_search(user_prompt):
+    # Tavily Research برای سوالاتی که به وب نیاز دارند
+    if needs_web_search(user_prompt) and (getattr(app_settings, "TAVILY_API_KEY", "") or "").strip():
         try:
-            search_text = await tavily_search(user_prompt, max_results=5)
-            if search_text:
+            research = await tavily_research(user_prompt)
+            if research:
                 extra_parts.append(
-                    "[نتایج جستجوی وب — فقط در صورت مرتبط بودن استفاده کن؛ "
-                    "چیزی خارج از این اختراع نکن]\n"
-                    + search_text
+                    "[گزارش تحقیق وب Tavily Research — مبنای واقعیت‌ها]\n"
+                    "اگر با منبع ویکی تضاد داشت، برای آلبوم/ترک شاهین اولویت با ویکی است.\n\n"
+                    + research
                 )
         except Exception:
-            logger.exception("web search context failed")
+            logger.exception("tavily research context failed")
 
     if extra_parts:
         system_prompt = (system_prompt + "\n\n" + "\n\n".join(extra_parts)).strip()
@@ -192,7 +191,7 @@ async def ai_group_handler(message: Message):
         await message.reply(tmpl.replace("{reset_time}", reset_time_label()))
         return
 
-    status = await message.reply("در حال فکر کردن...")
+    status = await message.reply("در حال تحقیق و فکر کردن...")
     base_prompt = getattr(settings, "ai_system_prompt", None) or ""
     system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
 
@@ -231,7 +230,7 @@ async def ai_private_handler(message: Message):
         )
         return
 
-    status = await message.reply("در حال فکر کردن...")
+    status = await message.reply("در حال تحقیق و فکر کردن...")
     base_prompt = "تو یک دستیار مفید هستی. کوتاه و به فارسی جواب بده."
     system_prompt = await build_enriched_system_prompt(base_prompt, prompt)
 
