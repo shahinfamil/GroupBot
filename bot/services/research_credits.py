@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from backend.app.models.member import GroupMember
-
+from bot.services.template import to_persian_digits
 logger = logging.getLogger(__name__)
 TEHRAN = ZoneInfo("Asia/Tehran")
 
@@ -21,6 +21,9 @@ TEHRAN = ZoneInfo("Asia/Tehran")
 def today_tehran() -> date:
     return datetime.now(TEHRAN).date()
 
+def _p(value) -> str:
+    """عدد لاتین → فارسی تا در RTL به‌هم نریزد."""
+    return to_persian_digits(value)
 
 @dataclass
 class ResearchBalance:
@@ -207,7 +210,7 @@ async def convert_points_to_credits(
         if points < cost:
             return (
                 False,
-                f"امتیاز کافی نیست. برای {credit_count} کردیت به {cost} امتیاز نیاز داری (الان {points}).",
+                f"امتیاز کافی نیست. برای {_p(credit_count)} کردیت به {_p(cost)} امتیاز نیاز داری (الان {_p(points)}).",
                 None,
             )
 
@@ -226,11 +229,11 @@ async def convert_points_to_credits(
         "کردیت کل: {total_credits}"
     )
     msg = (
-        tmpl.replace("{credits}", str(credit_count))
-        .replace("{points_spent}", str(cost))
-        .replace("{points}", str(points_left))
-        .replace("{total_credits}", str(total_credits))
-        .replace("{cost}", str(cost))
+        tmpl.replace("{credits}", _p(credit_count))
+        .replace("{points_spent}", _p(cost))
+        .replace("{points}", _p(points_left))
+        .replace("{total_credits}", _p(total_credits))
+        .replace("{cost}", _p(cost))
     )
     return True, msg, bal
 
@@ -243,11 +246,11 @@ def format_no_credit_message(settings, bal: ResearchBalance) -> str:
         "برای تبدیل امتیاز: تبدیل کردیت"
     )
     return (
-        tmpl.replace("{free_left}", str(bal.free_left))
-        .replace("{free_daily}", str(bal.free_daily))
-        .replace("{free_used}", str(bal.free_used))
-        .replace("{credits}", str(bal.credits))
-        .replace("{points_per_credit}", str(bal.points_per_credit))
+        tmpl.replace("{free_left}", _p(bal.free_left))
+        .replace("{free_daily}", _p(bal.free_daily))
+        .replace("{free_used}", _p(bal.free_used))
+        .replace("{credits}", _p(bal.credits))
+        .replace("{points_per_credit}", _p(bal.points_per_credit))
     )
 
 
@@ -264,11 +267,11 @@ def format_balance_message(bal: ResearchBalance, settings=None) -> str:
         "تبدیل: تبدیل کردیت یا تبدیل کردیت 3"
     )
     return (
-        tmpl.replace("{free_left}", str(bal.free_left))
-        .replace("{free_daily}", str(bal.free_daily))
-        .replace("{free_used}", str(bal.free_used))
-        .replace("{credits}", str(bal.credits))
-        .replace("{total}", str(bal.total_available))
-        .replace("{total_available}", str(bal.total_available))
-        .replace("{points_per_credit}", str(bal.points_per_credit))
+        tmpl.replace("{free_left}", _p(bal.free_left))
+        .replace("{free_daily}", _p(bal.free_daily))
+        .replace("{free_used}", _p(bal.free_used))
+        .replace("{credits}", _p(bal.credits))
+        .replace("{total}", _p(bal.total_available))
+        .replace("{total_available}", _p(bal.total_available))
+        .replace("{points_per_credit}", _p(bal.points_per_credit))
     )

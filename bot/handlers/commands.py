@@ -448,7 +448,10 @@ async def research_credit_handler(message: Message):
         return
 
     count = 1
-    m = re.search(r"(\d+)", message.text or "")
+    raw = (message.text or "").translate(
+        str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+    )
+    m = re.search(r"(\d+)", raw)
     if m:
         count = max(1, min(100, int(m.group(1))))
 
