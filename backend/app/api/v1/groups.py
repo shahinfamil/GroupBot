@@ -98,7 +98,7 @@ class GroupSettingsUpdate(BaseModel):
     research_points_per_credit: Optional[int] = Field(default=None, ge=1, le=100000)
     research_no_credit_message: Optional[str] = Field(default=None, max_length=2000)
     research_convert_message: Optional[str] = Field(default=None, max_length=2000)
-
+    research_balance_message: Optional[str] = Field(default=None, max_length=2000)
     @field_validator(
         "welcome_delete_after",
         "warn_limit",
@@ -250,6 +250,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "research_points_per_credit": getattr(s, "research_points_per_credit", 10),
             "research_no_credit_message": getattr(s, "research_no_credit_message", None) or "",
             "research_convert_message": getattr(s, "research_convert_message", None) or "",
+            "research_balance_message": getattr(s, "research_balance_message", None) or "",
         } if s else None
         
     }

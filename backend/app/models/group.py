@@ -176,12 +176,14 @@ class GroupSettings(Base):
             "برای تبدیل امتیاز: تبدیل کردیت"
         ),
     )
-    research_convert_message: Mapped[str] = mapped_column(
+    research_balance_message: Mapped[str] = mapped_column(
         Text,
         default=(
-            "✅ {credits} کردیت تحقیق اضافه شد.\n"
-            "امتیاز کم‌شده: {points_spent}\n"
-            "امتیاز باقی: {points}\n"
-            "کردیت کل: {total_credits}"
+            "📊 وضعیت کردیت تحقیق\n"
+            "🆓 رایگان امروز: {free_left}/{free_daily}\n"
+            "💳 کردیت خریداری‌شده: {credits}\n"
+            "✨ قابل استفاده: {total}\n"
+            "💱 هر کردیت = {points_per_credit} امتیاز\n"
+            "تبدیل: تبدیل کردیت یا تبدیل کردیت 3"
         ),
     )

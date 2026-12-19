@@ -127,6 +127,7 @@ locks: [
     ['research_points_per_credit', 'امتیاز لازم برای ۱ کردیت', 'مثلاً ۱۰ امتیاز = ۱ کردیت تحقیق', 'number'],
     ['research_no_credit_message', 'پیام تمام شدن کردیت تحقیق', 'متغیرها: {free_left} {free_daily} {credits} {points_per_credit}', 'textarea'],
     ['research_convert_message', 'پیام تبدیل امتیاز به کردیت', 'متغیرها: {credits} {points_spent} {points} {total_credits}', 'textarea'],
+    ['research_balance_message', 'پیام وضعیت کردیت', 'وقتی کاربر بنویسد کردیت. متغیرها: {free_left} {free_daily} {free_used} {credits} {total} {points_per_credit}', 'textarea'],
   ],
 };
 

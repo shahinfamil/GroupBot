@@ -444,7 +444,7 @@ async def research_credit_handler(message: Message):
 
     if text in {"کردیت", "کردیت تحقیق", "credit", "research credit"}:
         bal = await get_balance(message.chat.id, message.from_user.id, settings)
-        await message.reply(format_balance_message(bal))
+        await message.reply(format_balance_message(bal, settings))
         return
 
     count = 1

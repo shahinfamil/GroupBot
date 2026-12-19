@@ -251,12 +251,24 @@ def format_no_credit_message(settings, bal: ResearchBalance) -> str:
     )
 
 
-def format_balance_message(bal: ResearchBalance) -> str:
-    return (
+def format_balance_message(bal: ResearchBalance, settings=None) -> str:
+    tmpl = None
+    if settings is not None:
+        tmpl = getattr(settings, "research_balance_message", None)
+    tmpl = tmpl or (
         "📊 وضعیت کردیت تحقیق\n"
-        f"🆓 رایگان امروز: {bal.free_left}/{bal.free_daily}\n"
-        f"💳 کردیت خریداری‌شده: {bal.credits}\n"
-        f"✨ قابل استفاده: {bal.total_available}\n"
-        f"💱 هر کردیت = {bal.points_per_credit} امتیاز\n"
+        "🆓 رایگان امروز: {free_left}/{free_daily}\n"
+        "💳 کردیت خریداری‌شده: {credits}\n"
+        "✨ قابل استفاده: {total}\n"
+        "💱 هر کردیت = {points_per_credit} امتیاز\n"
         "تبدیل: تبدیل کردیت یا تبدیل کردیت 3"
+    )
+    return (
+        tmpl.replace("{free_left}", str(bal.free_left))
+        .replace("{free_daily}", str(bal.free_daily))
+        .replace("{free_used}", str(bal.free_used))
+        .replace("{credits}", str(bal.credits))
+        .replace("{total}", str(bal.total_available))
+        .replace("{total_available}", str(bal.total_available))
+        .replace("{points_per_credit}", str(bal.points_per_credit))
     )
