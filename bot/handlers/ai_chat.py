@@ -6,17 +6,11 @@ from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.config import settings as app_settings
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from bot.services.ai_quota import reset_time_label, try_consume
 from bot.services.gemini import ask_gemini
-from bot.services.shahin_wiki import (
-    build_context_block,
-    fetch_shahin_discography,
-    looks_music_related,
-)
-from bot.services.web_search import needs_web_search, tavily_research
+from bot.services.web_search import fetch_web_context, route_web
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -130,30 +124,19 @@ def map_ai_error(code: str, settings=None) -> str:
 
 
 async def build_enriched_system_prompt(base_prompt: str, user_prompt: str) -> str:
-    """ویکی شاهین + در صورت نیاز Tavily Research را به system prompt اضافه می‌کند."""
+    """در صورت نیاز You Search/Research را به system prompt اضافه می‌کند."""
     system_prompt = (base_prompt or "").strip()
     extra_parts: list[str] = []
 
-    # موسیقی / شاهین → ویکی + لیست پشتیبان
-    if looks_music_related(user_prompt) or ("شاهین" in user_prompt) or ("نجفی" in user_prompt):
-        try:
-            disco = await fetch_shahin_discography()
-            extra_parts.append(build_context_block(disco))
-        except Exception:
-            logger.exception("wiki context failed")
-
-    # Tavily Research برای سوالاتی که به وب نیاز دارند
-    if needs_web_search(user_prompt) and (getattr(app_settings, "TAVILY_API_KEY", "") or "").strip():
-        try:
-            research = await tavily_research(user_prompt)
-            if research:
-                extra_parts.append(
-                    "[گزارش تحقیق وب Tavily Research — مبنای واقعیت‌ها]\n"
-                    "اگر با منبع ویکی تضاد داشت، برای آلبوم/ترک شاهین اولویت با ویکی است.\n\n"
-                    + research
-                )
-        except Exception:
-            logger.exception("tavily research context failed")
+    try:
+        web_ctx = await fetch_web_context(user_prompt)
+        if web_ctx:
+            extra_parts.append(web_ctx)
+            logger.info("web route=%s len=%s", route_web(user_prompt).value, len(web_ctx))
+        else:
+            logger.info("web route=%s (no external context)", route_web(user_prompt).value)
+    except Exception:
+        logger.exception("web context failed")
 
     if extra_parts:
         system_prompt = (system_prompt + "\n\n" + "\n\n".join(extra_parts)).strip()
