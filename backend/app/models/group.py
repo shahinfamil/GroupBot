@@ -134,39 +134,24 @@ class GroupSettings(Base):
     # رابطه
     group: Mapped["Group"] = relationship("Group", back_populates="settings")
     
-    # ========== هوش مصنوعی ==========
+# ========== هوش مصنوعی ==========
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     ai_group_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     ai_only_reply: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     ai_daily_limit: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
     ai_trigger_prefix: Mapped[str] = mapped_column(String(50), default="هوشمند")
-    ai_system_prompt: Mapped[str] = mapped_column(
-        Text,
-        default="تو یک دستیار مفید داخل گروه تلگرام هستی. کوتاه و به فارسی جواب بده.",
-    )
-    ai_quota_message: Mapped[str] = mapped_column(
-        Text,
-        default="کوپن هوش مصنوعی‌ات تموم شده.\nتا ساعت {reset_time} صبر کن، بعد دوباره می‌تونی استفاده کنی.",
-    )
-    ai_error_message: Mapped[str] = mapped_column(
-        Text,
-        default="خطا در ارتباط با هوش مصنوعی. بعداً دوباره تلاش کن.",
-    )
+    ai_system_prompt: Mapped[str] = mapped_column(Text, default="")
+    ai_quota_message: Mapped[str] = mapped_column(Text, default="")
+    ai_error_message: Mapped[str] = mapped_column(Text, default="")
     ai_rate_limit_message: Mapped[str] = mapped_column(
         Text,
         default="الان سهمیه سرویس هوش مصنوعی پر است. کمی بعد دوباره تلاش کن.",
     )
 
-    # ========== کردیت تحقیق (You Research) ==========
-    research_credits_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=True, server_default="true"
-    )
-    research_daily_free: Mapped[int] = mapped_column(
-        Integer, default=5, server_default="5"
-    )
-    research_points_per_credit: Mapped[int] = mapped_column(
-        Integer, default=10, server_default="10"
-    )
+# ========== کردیت تحقیق ==========
+    research_credits_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    research_daily_free: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    research_points_per_credit: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     research_no_credit_message: Mapped[str] = mapped_column(
         Text,
         default=(
@@ -174,6 +159,15 @@ class GroupSettings(Base):
             "سهمیه رایگان روزانه: {free_left}/{free_daily}\n"
             "کردیت خریداری‌شده: {credits}\n"
             "برای تبدیل امتیاز: تبدیل کردیت"
+        ),
+    )
+    research_convert_message: Mapped[str] = mapped_column(
+        Text,
+        default=(
+            "✅ {credits} کردیت تحقیق اضافه شد.\n"
+            "امتیاز کم‌شده: {points_spent}\n"
+            "امتیاز باقی: {points}\n"
+            "کردیت کل: {total_credits}"
         ),
     )
     research_balance_message: Mapped[str] = mapped_column(
