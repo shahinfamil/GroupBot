@@ -99,6 +99,7 @@ locks: [
     ['daily_points_reset_hours','بازه دریافت مجدد','پس از چند ساعت هر عبارت دوباره امتیاز بدهد','number'],
     ['daily_points_reward_message','پیام دریافت امتیاز','متغیرها: {amount}، {points}، {phrase}','textarea'],
     ['manual_points_message','پیام تغییر دستی امتیاز','متغیرها: {name}، {amount}، {points}، {action}','textarea'],
+    ['manual_points_admin_ids','ادمین‌های مجاز امتیازدهی','فقط ادمین‌های انتخاب‌شده می‌توانند با ریپلای و عدد مثبت/منفی امتیاز را تغییر دهند. اگر هیچ‌کس انتخاب نشود، همه ادمین‌ها مجازند.','admin-selector'],
     ['level_editor','نام‌ها و آستانه‌های سطح‌ها','جدول زیر را پر کنید؛ آستانه‌ها بر اساس نمره کل و از ۰ تا حداکثر نمره تنظیم می‌شوند','level-editor'],
     ['level_max_score','حداکثر نمره کل','بیشترین نمره قابل دریافت؛ مثال 1000','number'],
     ['level_points_cap','سقف امتیاز','برای دریافت امتیاز کامل؛ مثال 1000','number'],
@@ -153,6 +154,9 @@ async function openGroup(chatId){
   try{
     const group=await api('/groups/'+selectedChat);
     window.__groupSettings=group.settings||{};
+    window.__groupAdminsError='';
+    try{window.__groupAdmins=await api('/groups/'+selectedChat+'/administrators');}
+    catch(err){window.__groupAdmins=null;window.__groupAdminsError=err.message;}
     document.querySelector('#selected-title').textContent=group.title;
     document.querySelector('#members-title').textContent='اعضای '+group.title;
     document.querySelector('#selected-avatar').textContent=(group.title||'گ').trim().charAt(0);
@@ -180,6 +184,19 @@ function renderCategory(category,s){
     if(type==='toggle')return `<div class="setting-card toggle-card"><div><strong>${label}</strong><p>${description}</p></div><label class="switch"><input name="${key}" type="checkbox" ${value?'checked':''}><span></span></label></div>`;
     if(type==='textarea')return `<div class="setting-card wide"><label><strong>${label}</strong><p>${description}</p><textarea name="${key}" rows="4">${escapeHtml(value||'')}</textarea></label></div>`;
     if(type==='select')return `<div class="setting-card"><label><strong>${label}</strong><p>${description}</p><select name="${key}">${options.map(([v,l])=>`<option value="${v}" ${value===v?'selected':''}>${l}</option>`).join('')}</select></label></div>`;
+    if(type==='admin-selector'){
+      const selected=new Set((Array.isArray(value)?value:[]).map(String));
+      if(!Array.isArray(window.__groupAdmins))return `<div class="setting-card wide admin-selector" data-admin-selector-ready="false"><strong>${label}</strong><p>${description}</p><div class="admin-selector-empty">${escapeHtml(window.__groupAdminsError||'فهرست ادمین‌ها در دسترس نیست.')}</div></div>`;
+      const admins=[...window.__groupAdmins];
+      selected.forEach(id=>{if(!admins.some(admin=>String(admin.telegram_id)===id))admins.push({telegram_id:id,first_name:'ادمین حذف‌شده یا خارج‌شده',last_name:'',username:null});});
+      const options=admins.map(admin=>{
+        const id=String(admin.telegram_id);
+        const name=[admin.first_name,admin.last_name].filter(Boolean).join(' ')||(admin.username?`@${admin.username}`:'ادمین');
+        const badge=admin.is_creator?'صاحب گروه':'ادمین';
+        return `<label class="admin-selector-option"><input type="checkbox" data-admin-id="${escapeHtml(id)}" ${selected.has(id)?'checked':''}><span><strong>${escapeHtml(name)}</strong><small>${badge}${admin.username?' · @'+escapeHtml(admin.username):''} · ${escapeHtml(id)}</small></span></label>`;
+      }).join('');
+      return `<div class="setting-card wide admin-selector" data-admin-selector-ready="true"><strong>${label}</strong><p>${description}</p><div class="admin-selector-list">${options||'<div class="admin-selector-empty">ادمینی برای این گروه پیدا نشد.</div>'}</div></div>`;
+    }
     if(type==='custom-replies'){
       let rules=[];
       try{rules=JSON.parse(s.custom_replies||'[]')}catch(_){rules=[]}
@@ -291,6 +308,11 @@ $('#settings-form')?.addEventListener('submit',async(e)=>{
     else if(el.type==='number')payload[el.name]=Number(el.value);
     else payload[el.name]=el.value;
   });
+
+  const adminSelector=document.querySelector('.admin-selector');
+  if(adminSelector?.dataset.adminSelectorReady==='true'){
+    payload.manual_points_admin_ids=[...adminSelector.querySelectorAll('[data-admin-id]:checked')].map(input=>Number(input.dataset.adminId));
+  }
 
   if(document.querySelector('.custom-replies-card')){
     const customCard=document.querySelector('.custom-replies-card');

@@ -1,3 +1,4 @@
+import json
 import re
 
 from aiogram.filters import Filter
@@ -108,6 +109,19 @@ async def adjust_member_points(message: Message, bot):
 
     if admin.status not in ("creator", "administrator"):
         await message.reply("فقط ادمین‌ها می‌توانند امتیاز اعضا را تغییر دهند.", parse_mode=None)
+        return
+
+    group_settings = await get_group_settings(message.chat.id)
+    try:
+        allowed_admin_ids = {
+            int(user_id)
+            for user_id in json.loads(getattr(group_settings, "manual_points_admin_ids", "[]") or "[]")
+            if int(user_id) > 0
+        }
+    except (TypeError, ValueError, json.JSONDecodeError):
+        allowed_admin_ids = set()
+    if allowed_admin_ids and message.from_user.id not in allowed_admin_ids:
+        await message.reply("شما اجازه امتیازدهی دستی در این گروه را ندارید.", parse_mode=None)
         return
 
     amount = parse_manual_points_change(message.text)

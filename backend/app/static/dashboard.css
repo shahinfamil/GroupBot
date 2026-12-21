@@ -585,6 +585,50 @@ body {
     outline: none
 }
 
+.admin-selector-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+    margin-top: 12px
+}
+
+.admin-selector-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fafbfc;
+    cursor: pointer
+}
+
+.setting-card .admin-selector-option input {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    accent-color: #6457d8
+}
+
+.admin-selector-option span {
+    display: grid;
+    gap: 3px;
+    min-width: 0
+}
+
+.admin-selector-option small,
+.admin-selector-empty {
+    color: var(--muted);
+    font-size: 11px;
+    overflow-wrap: anywhere
+}
+
+.admin-selector-empty {
+    padding: 12px;
+    border-radius: 9px;
+    background: #fafbfc
+}
+
 .toggle-card {
     display: flex;
     align-items: center;

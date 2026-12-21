@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
@@ -71,6 +73,7 @@ class GroupSettingsUpdate(BaseModel):
     daily_points_phrases: Optional[str] = Field(default=None, max_length=10000)
     daily_points_reward_message: Optional[str] = Field(default=None, max_length=4000)
     manual_points_message: Optional[str] = Field(default=None, max_length=4000)
+    manual_points_admin_ids: Optional[list[int]] = Field(default=None, max_length=1000)
     personal_stats_template: Optional[str] = Field(default=None, max_length=4000)
     points_leaderboard_template: Optional[str] = Field(default=None, max_length=4000)
     group_leaderboard_template: Optional[str] = Field(default=None, max_length=4000)
@@ -133,6 +136,13 @@ class GroupSettingsUpdate(BaseModel):
             value = value.strip()
             if not (value.startswith("@") or "t.me/" in value):
                 raise ValueError("کانال اجباری باید به‌شکل @نام_کانال یا لینک t.me باشد")
+        return value
+
+    @field_validator("manual_points_admin_ids")
+    @classmethod
+    def validate_manual_points_admin_ids(cls, value):
+        if value is not None and (any(user_id <= 0 for user_id in value) or len(value) != len(set(value))):
+            raise ValueError("فهرست ادمین‌های امتیازدهی نامعتبر است")
         return value
 
 
@@ -224,6 +234,7 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
             "daily_points_phrases": s.daily_points_phrases,
             "daily_points_reward_message": s.daily_points_reward_message,
             "manual_points_message": s.manual_points_message,
+            "manual_points_admin_ids": _parse_manual_points_admin_ids(s.manual_points_admin_ids),
             "personal_stats_template": s.personal_stats_template,
             "points_leaderboard_template": s.points_leaderboard_template,
             "group_leaderboard_template": s.group_leaderboard_template,
@@ -256,6 +267,35 @@ async def get_group(chat_id: int, db: AsyncSession = Depends(get_db), _: str = D
     }
 
 
+def _parse_manual_points_admin_ids(value: str | None) -> list[int]:
+    try:
+        parsed = json.loads(value or "[]")
+        return [int(user_id) for user_id in parsed if int(user_id) > 0] if isinstance(parsed, list) else []
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+
+
+@router.get("/{chat_id}/administrators")
+async def list_group_administrators(chat_id: int, _: str = Depends(require_admin)):
+    try:
+        async with Bot(settings.BOT_TOKEN).context() as bot:
+            administrators = await bot.get_chat_administrators(chat_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="دریافت فهرست ادمین‌های گروه از تلگرام ممکن نشد") from exc
+
+    return [
+        {
+            "telegram_id": administrator.user.id,
+            "first_name": administrator.user.first_name,
+            "last_name": administrator.user.last_name,
+            "username": administrator.user.username,
+            "is_creator": administrator.status == "creator",
+        }
+        for administrator in administrators
+        if not administrator.user.is_bot
+    ]
+
+
 @router.patch("/{chat_id}/settings")
 async def update_group_settings(
     chat_id: int,
@@ -270,6 +310,8 @@ async def update_group_settings(
     update_data = data.model_dump(exclude_unset=True)
 
     for key, value in update_data.items():
+        if key == "manual_points_admin_ids":
+            value = json.dumps(value, ensure_ascii=False)
         setattr(group.settings, key, value)
 
     await db.commit()

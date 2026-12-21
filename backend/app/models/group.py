@@ -88,6 +88,7 @@ class GroupSettings(Base):
         Text,
         default="✅ {amount} امتیاز {action} برای {name}.\nامتیاز فعلی: {points}",
     )
+    manual_points_admin_ids: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     level_names: Mapped[str] = mapped_column(Text, default="تازه وارد,اشرار,شر اعظم,تابو شکن,عاصی,رادیکال,فامیل,ساواکی")
     level_thresholds: Mapped[str] = mapped_column(String(200), default="0,125,250,375,500,625,750,1000")
     personal_stats_template: Mapped[str] = mapped_column(Text, default="📊 آمار شما\n💬 پیام‌ها: {message_count}\n🏅 امتیازها: {points}\n🏆 سطح: {level}")
