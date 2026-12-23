@@ -294,7 +294,7 @@ async def personal_stats_command(message: Message, bot):
     if not template or template in legacy_default_templates:
         template = (
             "📊 آمار {name}\n"
-            "━━━━━━━━━━━━━━\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
             "💬 پیام‌ها: {message_count}\n"
             "🏅 امتیازها: {points}\n"
             "🏆 سطح فعلی: {level}\n"
