@@ -6,7 +6,9 @@ from typing import Literal, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from aiogram import Bot
 from aiogram.types import ChatPermissions
-
+from sqlalchemy import select, desc
+from backend.app.models.group import Group
+from backend.app.models.userbot_extraction import UserBotExtractionJob
 from backend.app.api.deps import require_admin
 from backend.app.db.session import get_db
 from backend.app.services.group_service import get_all_active_groups, get_group_by_chat_id
@@ -347,3 +349,119 @@ async def update_group_settings(
             await bot.set_chat_permissions(chat_id, permissions=permissions)
 
     return {"message": "تنظیمات با موفقیت آپدیت شد", "updated_fields": list(update_data.keys())}
+
+
+def _job_to_status(job: UserBotExtractionJob | None, join_dates_imported: bool = False) -> dict:
+    if job is None:
+        return {
+            "status": "completed" if join_dates_imported else "idle",
+            "progress": 100 if join_dates_imported else 0,
+            "scanned": 0,
+            "total": 0,
+            "updated_members": 0,
+            "unresolved_members": 0,
+            "error": None,
+        }
+
+    total = job.total or 0
+    scanned = job.scanned or 0
+    if job.status in ("completed",):
+        progress = 100
+    elif total > 0:
+        progress = min(99, int(scanned * 100 / total))
+    elif job.status == "running":
+        progress = 5
+    elif job.status == "queued":
+        progress = 1
+    else:
+        progress = 0
+
+    return {
+        "status": job.status,
+        "progress": progress,
+        "scanned": scanned,
+        "total": job.total,
+        "updated_members": job.updated_members or 0,
+        "unresolved_members": job.unresolved_members or 0,
+        "error": job.error,
+    }
+
+
+@router.get("/{chat_id}/join-date-extraction")
+async def get_join_date_extraction(
+    chat_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(require_admin),
+):
+    group = await get_group_by_chat_id(db, chat_id)
+    if not group:
+        raise HTTPException(status_code=404, detail="گروه پیدا نشد")
+
+    result = await db.execute(
+        select(UserBotExtractionJob)
+        .where(
+            UserBotExtractionJob.group_chat_id == chat_id,
+            UserBotExtractionJob.job_type == "join_dates",
+        )
+        .order_by(desc(UserBotExtractionJob.id))
+        .limit(1)
+    )
+    job = result.scalar_one_or_none()
+    return _job_to_status(job, bool(getattr(group, "join_dates_imported", False)))
+
+
+@router.post("/{chat_id}/join-date-extraction")
+async def start_join_date_extraction(
+    chat_id: int,
+    force: bool = False,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(require_admin),
+):
+    group = await get_group_by_chat_id(db, chat_id)
+    if not group:
+        raise HTTPException(status_code=404, detail="گروه پیدا نشد")
+
+    # اگر جاب در حال اجراست، همان را برگردان
+    result = await db.execute(
+        select(UserBotExtractionJob)
+        .where(
+            UserBotExtractionJob.group_chat_id == chat_id,
+            UserBotExtractionJob.job_type == "join_dates",
+            UserBotExtractionJob.status.in_(("queued", "running")),
+        )
+        .order_by(desc(UserBotExtractionJob.id))
+        .limit(1)
+    )
+    active = result.scalar_one_or_none()
+    if active:
+        return _job_to_status(active, bool(getattr(group, "join_dates_imported", False)))
+
+    if force:
+        group.join_dates_imported = False
+
+    # اگر قبلاً کامل شده و force نیست
+    if getattr(group, "join_dates_imported", False) and not force:
+        return {
+            "status": "completed",
+            "progress": 100,
+            "scanned": 0,
+            "total": 0,
+            "updated_members": 0,
+            "unresolved_members": 0,
+            "error": None,
+        }
+
+    job = UserBotExtractionJob(
+        group_chat_id=chat_id,
+        job_type="join_dates",
+        status="queued",
+        scanned=0,
+        total=None,
+        updated_members=0,
+        unresolved_members=0,
+        error=None,
+    )
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+    return _job_to_status(job, False)

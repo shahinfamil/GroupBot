@@ -107,7 +107,7 @@ async def backfill_group_join_dates(
                 ).scalars().all()
                 members_by_id = {member.user_telegram_id: member for member in members}
 
-                participants = client.iter_participants(entity)
+                participants = client.iter_participants(entity, aggressive=True)
                 async for participant_user in participants:
                     scanned += 1
                     total = getattr(participants, "total", None)

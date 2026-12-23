@@ -37,17 +37,14 @@ async def main():
     from bot.userbot_listener import start_userbot_listener
 
     try:
-        userbot_client = await start_userbot_listener()
+        await start_userbot_listener()
     except Exception as exc:
-        logger.warning(
-            "Userbot unavailable; continuing with bot API only: %s",
-            exc,
-        )
-        userbot_client = None
+        logger.warning("Userbot listener unavailable; continuing with bot API only: %s", exc)
 
     from bot.userbot import userbot_extraction_worker
 
     extraction_worker_task = asyncio.create_task(userbot_extraction_worker())
+    logger.info("Join-date extraction worker started")
 
     try:
         await asyncio.wait_for(bot.delete_webhook(drop_pending_updates=True), timeout=12)
