@@ -95,6 +95,25 @@
             <button type="submit" class="primary-button">ذخیره تغییرات</button>
           </div>
 
+          <section class="extraction-card" aria-labelledby="extraction-title">
+            <div class="extraction-copy">
+              <span class="extraction-icon">↧</span>
+              <div>
+                <h3 id="extraction-title">استخراج اطلاعات عضویت</h3>
+                <p>تاریخ عضویت اعضای فعلی گروه را از تلگرام دریافت و در آمار ثبت می‌کند.</p>
+              </div>
+            </div>
+            <div class="extraction-actions">
+              <span id="extraction-status" class="extraction-status">در حال بررسی وضعیت...</span>
+              <button id="start-extraction" type="button" class="primary-button">شروع استخراج</button>
+            </div>
+            <div class="extraction-progress" aria-live="polite">
+              <div class="extraction-progress-head"><span id="extraction-progress-label">آماده</span><strong id="extraction-progress-value">۰٪</strong></div>
+              <div id="extraction-progress-track" class="extraction-progress-track" role="progressbar" aria-label="پیشرفت استخراج تاریخ عضویت" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="extraction-progress-fill"></span></div>
+              <small id="extraction-progress-detail">با شروع، وضعیت استخراج در همین پنل به‌روزرسانی می‌شود.</small>
+            </div>
+          </section>
+
           <div class="settings-layout">
             <aside class="settings-tabs" id="settings-tabs">
               <button type="button" class="settings-tab active" data-tab="welcome"><span>👋</span><div><strong>خوش‌آمدگویی</strong><small>پیام و تصاویر ورود</small></div></button>
@@ -172,6 +191,6 @@
 
   <div id="toast" class="toast"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="/static/app.js?v=45"></script>
+  <script src="/static/app.js?v=46"></script>
 </body>
 </html>

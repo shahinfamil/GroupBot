@@ -45,6 +45,10 @@ async def main():
         )
         userbot_client = None
 
+    from bot.userbot import userbot_extraction_worker
+
+    extraction_worker_task = asyncio.create_task(userbot_extraction_worker())
+
     try:
         await asyncio.wait_for(bot.delete_webhook(drop_pending_updates=True), timeout=12)
     except Exception as exc:
@@ -52,10 +56,17 @@ async def main():
 
     logger.info("Starting bot...")
 
-    await dp.start_polling(
-        bot,
-        allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"],
-    )
+    try:
+        await dp.start_polling(
+            bot,
+            allowed_updates=["message", "callback_query", "chat_member", "my_chat_member"],
+        )
+    finally:
+        extraction_worker_task.cancel()
+        try:
+            await extraction_worker_task
+        except asyncio.CancelledError:
+            pass
 
 
 if __name__ == "__main__":

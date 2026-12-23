@@ -7,6 +7,7 @@ from sqlalchemy import text
 from backend.app.api.v1.auth import router as auth_router
 from backend.app.api.v1.groups import router as groups_router
 from backend.app.api.v1.members import router as members_router
+from backend.app.api.v1.extractions import router as extractions_router
 from backend.app.core.config import settings
 from backend.app.db.session import AsyncSessionLocal
 
@@ -28,6 +29,7 @@ app.mount("/static", StaticFiles(directory="backend/app/static"), name="static")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(groups_router, prefix="/api/v1")
 app.include_router(members_router, prefix="/api/v1")
+app.include_router(extractions_router, prefix="/api/v1")
 
 
 @app.get("/")

@@ -28,6 +28,138 @@ body {
     display: none !important
 }
 
+.extraction-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 18px 24px;
+    align-items: center;
+    margin: 20px 0;
+    padding: 20px 22px;
+    border: 1px solid #e8e7fb;
+    border-radius: 20px;
+    background: linear-gradient(120deg, #fff 20%, #f7f6ff);
+    box-shadow: 0 8px 26px rgba(48, 42, 105, .055)
+}
+
+.extraction-copy {
+    display: flex;
+    align-items: center;
+    gap: 14px
+}
+
+.extraction-icon {
+    display: grid;
+    flex: 0 0 46px;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    border-radius: 15px;
+    background: #eeecff;
+    color: var(--primary);
+    font-size: 25px;
+    font-weight: 800
+}
+
+.extraction-copy h3 {
+    margin: 0 0 4px;
+    font-size: 16px
+}
+
+.extraction-copy p,
+.extraction-progress small {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.8
+}
+
+.extraction-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px
+}
+
+.extraction-actions .primary-button:disabled {
+    cursor: wait;
+    opacity: .7
+}
+
+.extraction-status {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700
+}
+
+.extraction-status.running,
+.extraction-status.queued {
+    color: #a76b11
+}
+
+.extraction-status.completed {
+    color: var(--success)
+}
+
+.extraction-status.failed {
+    color: var(--danger)
+}
+
+.extraction-progress {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 8px
+}
+
+.extraction-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #596176;
+    font-size: 12px
+}
+
+.extraction-progress-head strong {
+    color: var(--primary);
+    font-size: 13px
+}
+
+.extraction-progress-track {
+    height: 10px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #e9eaf2
+}
+
+.extraction-progress-track span {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #8b7ff0, #5d50d0);
+    transition: width .35s ease
+}
+
+.extraction-card.is-running .extraction-progress-track span {
+    background-size: 200% 100%;
+    animation: extraction-shimmer 1.4s linear infinite
+}
+
+@keyframes extraction-shimmer {
+    to { background-position: -200% 0 }
+}
+
+@media (max-width: 700px) {
+    .extraction-card {
+        grid-template-columns: 1fr;
+        padding: 17px
+    }
+
+    .extraction-actions {
+        justify-content: space-between;
+        flex-wrap: wrap
+    }
+}
+
 .login-view {
     min-height: 100vh;
     display: grid;

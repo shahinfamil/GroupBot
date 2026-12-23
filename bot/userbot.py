@@ -1,6 +1,7 @@
 import asyncio
 from collections import defaultdict
 from datetime import datetime, timezone
+from typing import Awaitable, Callable
 
 from sqlalchemy import select
 from telethon import TelegramClient
@@ -10,6 +11,7 @@ from backend.app.core.config import settings
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from backend.app.models.member import GroupMember, UserBotScanState
+from backend.app.models.userbot_extraction import UserBotExtractionJob
 
 _client: TelegramClient | None = None
 _client_lock = asyncio.Lock()
@@ -59,7 +61,10 @@ async def _fetch_profile(client: TelegramClient, user_id: int) -> tuple[str | No
         return None, None, None
 
 
-async def backfill_group_join_dates(chat_id: int) -> dict:
+async def backfill_group_join_dates(
+    chat_id: int,
+    progress_callback: Callable[[int, int | None, int], Awaitable[None]] | None = None,
+) -> dict:
     """Import actual participant join dates exposed by Telegram's MTProto API."""
     if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
         return {"ok": False, "error": "TELEGRAM_API_ID و TELEGRAM_API_HASH تنظیم نشده‌اند"}
@@ -102,8 +107,10 @@ async def backfill_group_join_dates(chat_id: int) -> dict:
                 ).scalars().all()
                 members_by_id = {member.user_telegram_id: member for member in members}
 
-                async for participant_user in client.iter_participants(entity):
+                participants = client.iter_participants(entity)
+                async for participant_user in participants:
                     scanned += 1
+                    total = getattr(participants, "total", None)
                     member = members_by_id.get(participant_user.id)
                     participant = getattr(participant_user, "participant", None)
                     joined_at = getattr(participant, "date", None)
@@ -132,6 +139,8 @@ async def backfill_group_join_dates(chat_id: int) -> dict:
                         session.add(member)
                         members_by_id[participant_user.id] = member
                         updated += 1
+                        if progress_callback and (scanned == 1 or scanned % 25 == 0):
+                            await progress_callback(scanned, total, updated)
                         continue
 
                     member.joined_at = joined_at
@@ -139,9 +148,14 @@ async def backfill_group_join_dates(chat_id: int) -> dict:
                     updated += 1
                     if updated % 100 == 0:
                         await session.commit()
+                    if progress_callback and (scanned == 1 or scanned % 25 == 0):
+                        await progress_callback(scanned, total, updated)
 
                 group.join_dates_imported = True
                 await session.commit()
+
+            if progress_callback:
+                await progress_callback(scanned, getattr(participants, "total", None), updated)
 
             print(
                 f"[JOIN_DATE_SCAN] chat={chat_id} COMPLETE participants={scanned} updated={updated}",
@@ -171,6 +185,90 @@ async def backfill_all_active_group_join_dates() -> list[dict]:
     for chat_id in chat_ids:
         results.append({"chat_id": chat_id, **await backfill_group_join_dates(chat_id)})
     return results
+
+
+async def _update_extraction_job(job_id: int, **values) -> None:
+    async with AsyncSessionLocal() as session:
+        job = await session.get(UserBotExtractionJob, job_id)
+        if job is None:
+            return
+        for key, value in values.items():
+            setattr(job, key, value)
+        await session.commit()
+
+
+async def process_join_date_extraction_queue() -> bool:
+    """Claim and process one queued dashboard join-date extraction job."""
+    async with AsyncSessionLocal() as session:
+        job = (
+            await session.execute(
+                select(UserBotExtractionJob)
+                .where(UserBotExtractionJob.status == "queued")
+                .order_by(UserBotExtractionJob.created_at, UserBotExtractionJob.id)
+                .with_for_update(skip_locked=True)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if job is None:
+            return False
+        job.status = "running"
+        job.error = None
+        job.scanned = 0
+        job.total = None
+        job.updated_members = 0
+        await session.commit()
+        job_id = job.id
+        chat_id = job.group_chat_id
+
+    try:
+        if not settings.USERBOT_ENABLED:
+            raise RuntimeError("یوزربات غیرفعال است؛ USERBOT_ENABLED را روشن کنید")
+        if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
+            raise RuntimeError("تنظیمات Telegram API کامل نیست")
+
+        async def update_progress(scanned: int, total: int | None, updated: int) -> None:
+            await _update_extraction_job(
+                job_id,
+                scanned=scanned,
+                total=total,
+                updated_members=updated,
+            )
+
+        result = await backfill_group_join_dates(chat_id, progress_callback=update_progress)
+        if not result.get("ok"):
+            raise RuntimeError(result.get("error") or "استخراج تاریخ عضویت ناموفق بود")
+        await _update_extraction_job(
+            job_id,
+            status="completed",
+            scanned=result.get("scanned", 0),
+            total=result.get("scanned", 0),
+            updated_members=result.get("updated", 0),
+            error=None,
+        )
+    except Exception as exc:
+        await _update_extraction_job(job_id, status="failed", error=str(exc))
+    return True
+
+
+async def userbot_extraction_worker() -> None:
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            UserBotExtractionJob.__table__.update()
+            .where(UserBotExtractionJob.status == "running")
+            .values(status="queued", error=None)
+        )
+        await session.commit()
+
+    while True:
+        try:
+            processed = await process_join_date_extraction_queue()
+            if not processed:
+                await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[USERBOT_EXTRACTION_WORKER] ERROR: {exc}", flush=True)
+            await asyncio.sleep(3)
 
 
 async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:

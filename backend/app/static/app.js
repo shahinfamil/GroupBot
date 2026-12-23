@@ -1,6 +1,7 @@
 const API='/api/v1';
 let token=localStorage.getItem('panel_token');
 let selectedChat=null;
+let extractionPollTimer=null;
 
 const $=(q)=>document.querySelector(q);
 
@@ -151,6 +152,7 @@ document.querySelectorAll('.settings-tab').forEach(tab=>tab.onclick=()=>{
 
 async function openGroup(chatId){
   selectedChat=Number(chatId);
+  clearTimeout(extractionPollTimer);
   try{
     const group=await api('/groups/'+selectedChat);
     window.__groupSettings=group.settings||{};
@@ -165,8 +167,87 @@ async function openGroup(chatId){
     switchView('settings');
     document.querySelectorAll('.settings-tab').forEach(t=>t.classList.toggle('active',t.dataset.tab==='welcome'));
     renderCategory('welcome',window.__groupSettings);
+    refreshJoinDateExtractionStatus();
   }catch(err){showToast(err.message,'error');}
 }
+
+const extractionPersianDigits=value=>String(value).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+
+function renderJoinDateExtractionStatus(status){
+  const card=document.querySelector('.extraction-card');
+  const button=document.querySelector('#start-extraction');
+  const state=document.querySelector('#extraction-status');
+  const label=document.querySelector('#extraction-progress-label');
+  const value=document.querySelector('#extraction-progress-value');
+  const detail=document.querySelector('#extraction-progress-detail');
+  const track=document.querySelector('#extraction-progress-track');
+  const fill=document.querySelector('#extraction-progress-fill');
+  if(!button||!state||!label||!value||!detail||!track||!fill)return;
+
+  const progress=Math.max(0,Math.min(100,Number(status.progress)||0));
+  const busy=['queued','running'].includes(status.status);
+  card?.classList.toggle('is-running',busy);
+  const total=Number(status.total);
+  const scanned=Number(status.scanned)||0;
+  button.disabled=busy||status.status==='completed';
+  button.textContent=busy?'استخراج در حال انجام...':status.status==='completed'?'استخراج کامل شد':'شروع استخراج';
+  state.className=`extraction-status ${status.status||'idle'}`;
+  const states={idle:'آماده اجرا',queued:'در صف اجرا',running:'در حال استخراج',completed:'کامل‌شده',failed:'ناموفق'};
+  state.textContent=states[status.status]||'وضعیت نامشخص';
+  label.textContent=states[status.status]||'آماده';
+  value.textContent=`${extractionPersianDigits(progress)}٪`;
+  fill.style.width=`${progress}%`;
+  track.setAttribute('aria-valuenow',String(progress));
+  if(status.status==='failed'){
+    detail.textContent=status.error||'استخراج ناموفق بود. می‌توانید دوباره تلاش کنید.';
+  }else if(Number.isFinite(total)&&total>0){
+    detail.textContent=`${extractionPersianDigits(scanned)} از ${extractionPersianDigits(total)} عضو بررسی شد · ${extractionPersianDigits(status.updated_members||0)} تاریخ ثبت شد`;
+  }else if(status.status==='completed'){
+    detail.textContent=`استخراج کامل شد · ${extractionPersianDigits(status.updated_members||0)} تاریخ عضویت ثبت شد`;
+  }else if(status.status==='queued'){
+    detail.textContent='درخواست ثبت شد و به‌زودی توسط یوزربات شروع می‌شود.';
+  }else if(status.status==='running'){
+    detail.textContent=`${extractionPersianDigits(scanned)} عضو بررسی شده؛ در انتظار دریافت تعداد کل از تلگرام...`;
+  }else{
+    detail.textContent='با شروع، وضعیت استخراج در همین پنل به‌روزرسانی می‌شود.';
+  }
+}
+
+async function refreshJoinDateExtractionStatus(){
+  if(!selectedChat)return;
+  const chatId=Number(selectedChat);
+  clearTimeout(extractionPollTimer);
+  try{
+    const status=await api(`/groups/${chatId}/join-date-extraction`);
+    if(Number(selectedChat)!==chatId)return;
+    renderJoinDateExtractionStatus(status);
+    if(['queued','running'].includes(status.status)){
+      extractionPollTimer=setTimeout(refreshJoinDateExtractionStatus,1800);
+    }
+  }catch(err){
+    const state=document.querySelector('#extraction-status');
+    const detail=document.querySelector('#extraction-progress-detail');
+    if(state)state.textContent='وضعیت در دسترس نیست';
+    if(detail)detail.textContent=err.message;
+  }
+}
+
+document.querySelector('#start-extraction')?.addEventListener('click',async(event)=>{
+  if(!selectedChat)return;
+  const button=event.currentTarget;
+  button.disabled=true;
+  button.textContent='در حال ثبت درخواست...';
+  try{
+    const status=await api(`/groups/${selectedChat}/join-date-extraction`,{method:'POST'});
+    renderJoinDateExtractionStatus(status);
+    if(['queued','running'].includes(status.status))refreshJoinDateExtractionStatus();
+    else showToast(status.status==='completed'?'استخراج قبلاً کامل شده است.':'درخواست استخراج ثبت شد.');
+  }catch(err){
+    button.disabled=false;
+    button.textContent='شروع استخراج';
+    showToast(err.message,'error');
+  }
+});
 
 function renderCategory(category,s){
   const items=categories[category]||[];
