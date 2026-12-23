@@ -45,11 +45,6 @@ async def main():
         )
         userbot_client = None
 
-    if userbot_client:
-        from bot.userbot import backfill_all_active_group_join_dates
-
-        asyncio.create_task(backfill_all_active_group_join_dates())
-
     try:
         await asyncio.wait_for(bot.delete_webhook(drop_pending_updates=True), timeout=12)
     except Exception as exc:

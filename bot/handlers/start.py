@@ -1,15 +1,13 @@
-import asyncio
-
-from aiogram import Router, F
+from aiogram import Router
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group, GroupSettings
-from bot.filters.admin import IsAdmin
 from backend.app.core.config import settings
+from bot.handlers.userbot_controls import extraction_keyboard
 
 router = Router()
 
@@ -164,22 +162,13 @@ async def sync_group(message: Message, bot):
             await session.flush()
             session.add(GroupSettings(group_id=group.id))
 
-        scan_history = not group.history_imported
-        scan_join_dates = not group.join_dates_imported
-
         await session.commit()
-
-        if scan_history:
-            from bot.userbot import scan_group_history
-
-            asyncio.create_task(scan_group_history(message.chat.id, batch_size=500))
-        if scan_join_dates:
-            from bot.userbot import backfill_group_join_dates
-
-            asyncio.create_task(backfill_group_join_dates(message.chat.id))
 
     await message.answer(
         f"✅ گروه با موفقیت در پنل همگام شد:\n"
         f"<b>{message.chat.title or 'بدون عنوان'}</b>\n"
-        f"Chat ID: <code>{message.chat.id}</code>"
+        f"Chat ID: <code>{message.chat.id}</code>\n\n"
+        "برای شروع استخراج، دکمه زیر را بزنید یا /extract را اجرا کنید.",
+        reply_markup=extraction_keyboard(),
+        parse_mode="HTML",
     )

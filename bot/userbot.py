@@ -15,6 +15,8 @@ _client: TelegramClient | None = None
 _client_lock = asyncio.Lock()
 _scan_lock = asyncio.Lock()
 _join_date_lock = asyncio.Lock()
+_extraction_task_lock = asyncio.Lock()
+_extraction_tasks: dict[tuple[int, str], asyncio.Task] = {}
 
 
 async def get_shared_client() -> TelegramClient:
@@ -105,7 +107,31 @@ async def backfill_group_join_dates(chat_id: int) -> dict:
                     member = members_by_id.get(participant_user.id)
                     participant = getattr(participant_user, "participant", None)
                     joined_at = getattr(participant, "date", None)
-                    if member is None or joined_at is None:
+                    if joined_at is None:
+                        continue
+
+                    if member is None:
+                        participant_type = type(participant).__name__
+                        member = GroupMember(
+                            group_chat_id=chat_id,
+                            user_telegram_id=participant_user.id,
+                            username=getattr(participant_user, "username", None),
+                            first_name=getattr(participant_user, "first_name", None),
+                            last_name=getattr(participant_user, "last_name", None),
+                            role=(
+                                "creator"
+                                if participant_type.endswith("Creator")
+                                else "administrator"
+                                if participant_type.endswith("Admin")
+                                else "member"
+                            ),
+                            status="active",
+                            joined_at=joined_at,
+                            join_date_verified=True,
+                        )
+                        session.add(member)
+                        members_by_id[participant_user.id] = member
+                        updated += 1
                         continue
 
                     member.joined_at = joined_at
@@ -304,3 +330,94 @@ async def scan_all_active_groups(batch_size: int = 500) -> list[dict]:
             result = {"ok": False, "error": str(exc)}
         results.append({"chat_id": group.chat_id, **result})
     return results
+
+
+async def start_missing_group_extractions(chat_id: int, extraction: str = "all") -> dict:
+    """Queue only unfinished extraction jobs for one group."""
+    if extraction not in {"all", "history", "join_dates"}:
+        return {"ok": False, "error": "نوع استخراج نامعتبر است"}
+    started: list[str] = []
+    running: list[str] = []
+    already_done: list[str] = []
+
+    async with _extraction_task_lock:
+        async with AsyncSessionLocal() as session:
+            group = (
+                await session.execute(select(Group).where(Group.chat_id == chat_id))
+            ).scalar_one_or_none()
+            if group is None:
+                return {"ok": False, "error": "گروه هنوز همگام‌سازی نشده است؛ ابتدا /sync را بزنید"}
+
+            scan_state = (
+                await session.execute(
+                    select(UserBotScanState).where(UserBotScanState.group_chat_id == chat_id)
+                )
+            ).scalar_one_or_none()
+            history_done = group.history_imported or bool(scan_state and scan_state.scan_complete)
+            if history_done and not group.history_imported:
+                group.history_imported = True
+
+            pending_join_id = (
+                await session.execute(
+                    select(GroupMember.id)
+                    .where(
+                        GroupMember.group_chat_id == chat_id,
+                        GroupMember.status == "active",
+                        GroupMember.join_date_verified == False,  # noqa: E712
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            join_dates_done = group.join_dates_imported and pending_join_id is None
+            await session.commit()
+
+        jobs = []
+        if extraction in {"all", "history"}:
+            jobs.append(("history", history_done))
+        if extraction in {"all", "join_dates"}:
+            jobs.append(("join_dates", join_dates_done))
+
+        needs_client = any(
+            not done
+            and not (
+                (task := _extraction_tasks.get((chat_id, kind)))
+                and not task.done()
+            )
+            for kind, done in jobs
+        )
+        if needs_client:
+            if not settings.USERBOT_ENABLED:
+                return {"ok": False, "error": "یوزربات غیرفعال است؛ USERBOT_ENABLED را روشن کنید"}
+            if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
+                return {"ok": False, "error": "تنظیمات Telegram API کامل نیست"}
+            try:
+                await get_shared_client()
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)}
+
+        for kind, done in jobs:
+            if done:
+                already_done.append(kind)
+                continue
+
+            key = (chat_id, kind)
+            task = _extraction_tasks.get(key)
+            if task and not task.done():
+                running.append(kind)
+                continue
+
+            if kind == "history":
+                coroutine = scan_group_history(chat_id, batch_size=500)
+            else:
+                coroutine = backfill_group_join_dates(chat_id)
+            task = asyncio.create_task(coroutine)
+            _extraction_tasks[key] = task
+
+            def clear_task(completed_task: asyncio.Task, task_key: tuple[int, str] = key) -> None:
+                if _extraction_tasks.get(task_key) is completed_task:
+                    _extraction_tasks.pop(task_key, None)
+
+            task.add_done_callback(clear_task)
+            started.append(kind)
+
+    return {"ok": True, "started": started, "running": running, "already_done": already_done}
