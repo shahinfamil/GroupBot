@@ -79,7 +79,19 @@ async def backfill_group_join_dates(chat_id: int) -> dict:
                 if group is None:
                     return {"ok": False, "error": "گروه در پایگاه داده پیدا نشد"}
                 if group.join_dates_imported:
-                    return {"ok": True, "complete": True, "skipped": True, "updated": 0}
+                    pending_member_id = (
+                        await session.execute(
+                            select(GroupMember.id)
+                            .where(
+                                GroupMember.group_chat_id == chat_id,
+                                GroupMember.status == "active",
+                                GroupMember.join_date_verified == False,  # noqa: E712
+                            )
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    if pending_member_id is None:
+                        return {"ok": True, "complete": True, "skipped": True, "updated": 0}
 
                 members = (
                     await session.execute(
@@ -122,7 +134,6 @@ async def backfill_all_active_group_join_dates() -> list[dict]:
                 await session.execute(
                     select(Group.chat_id).where(
                         Group.is_active == True,  # noqa: E712
-                        Group.join_dates_imported == False,  # noqa: E712
                     )
                 )
             )
