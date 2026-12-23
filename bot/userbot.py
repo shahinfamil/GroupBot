@@ -76,8 +76,20 @@ async def backfill_group_join_dates(
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+        # تاریخ تأسیس گروه/کانال — برای سازنده وقتی participant.date ندارد
+        group_created_at = None
+        try:
+            date_val = getattr(entity, "date", None)
+            if date_val is not None:
+                if getattr(date_val, "tzinfo", None) is None:
+                    date_val = date_val.replace(tzinfo=timezone.utc)
+                group_created_at = date_val
+        except Exception:
+            group_created_at = None
+
         scanned = 0
         updated = 0
+        total = None
         try:
             async with AsyncSessionLocal() as session:
                 group = (
@@ -113,14 +125,23 @@ async def backfill_group_join_dates(
                     total = getattr(participants, "total", None)
                     member = members_by_id.get(participant_user.id)
                     participant = getattr(participant_user, "participant", None)
-                    joined_at = getattr(participant, "date", None)
+                    joined_at = getattr(participant, "date", None) if participant else None
+                    participant_type = type(participant).__name__ if participant else ""
+                    is_creator = participant_type.endswith("Creator")
+
+                    if joined_at is not None and getattr(joined_at, "tzinfo", None) is None:
+                        joined_at = joined_at.replace(tzinfo=timezone.utc)
+
+                    # سازنده بدون date → تاریخ تأسیس گروه
+                    if joined_at is None and is_creator and group_created_at is not None:
+                        joined_at = group_created_at
+
                     if joined_at is None:
                         if progress_callback and (scanned == 1 or scanned % 25 == 0):
                             await progress_callback(scanned, total, updated)
                         continue
 
                     if member is None:
-                        participant_type = type(participant).__name__
                         member = GroupMember(
                             group_chat_id=chat_id,
                             user_telegram_id=participant_user.id,
@@ -129,7 +150,7 @@ async def backfill_group_join_dates(
                             last_name=getattr(participant_user, "last_name", None),
                             role=(
                                 "creator"
-                                if participant_type.endswith("Creator")
+                                if is_creator
                                 else "administrator"
                                 if participant_type.endswith("Admin")
                                 else "member"
@@ -147,6 +168,8 @@ async def backfill_group_join_dates(
 
                     member.joined_at = joined_at
                     member.join_date_verified = True
+                    if is_creator:
+                        member.role = "creator"
                     updated += 1
                     if updated % 100 == 0:
                         await session.commit()
