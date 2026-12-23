@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -100,6 +100,7 @@ async def get_join_date_extraction_status(
 @router.post("/{chat_id}/join-date-extraction")
 async def start_join_date_extraction(
     chat_id: int,
+    force: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     _: dict = Depends(require_admin),
 ):
@@ -126,8 +127,10 @@ async def start_join_date_extraction(
     ).scalar_one()
     if job and job.status in {"queued", "running"}:
         return serialize_job(job, unresolved_members=unresolved_members)
-    if group.join_dates_imported and not unresolved_members:
+    if group.join_dates_imported and not unresolved_members and not force:
         return serialize_job(job, already_complete=True, unresolved_members=0)
+    if force:
+        group.join_dates_imported = False
 
     if job is None:
         job = UserBotExtractionJob(group_chat_id=chat_id, extraction_type="join_dates")

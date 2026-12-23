@@ -153,7 +153,9 @@ async def backfill_group_join_dates(
                     if progress_callback and (scanned == 1 or scanned % 25 == 0):
                         await progress_callback(scanned, total, updated)
 
-                unresolved = (
+                total = getattr(participants, "total", None)
+                await session.flush()
+                unresolved_in_db = (
                     await session.execute(
                         select(func.count(GroupMember.id)).where(
                             GroupMember.group_chat_id == chat_id,
@@ -162,21 +164,27 @@ async def backfill_group_join_dates(
                         )
                     )
                 ).scalar_one()
-                group.join_dates_imported = True
+                unresolved_from_telegram = max((total or scanned) - updated, 0)
+                unresolved = max(unresolved_in_db, unresolved_from_telegram)
+                scan_reached_reported_total = total is None or scanned >= total
+                group.join_dates_imported = scan_reached_reported_total and unresolved == 0
                 await session.commit()
 
             if progress_callback:
-                await progress_callback(scanned, getattr(participants, "total", None), updated)
+                await progress_callback(scanned, total, updated)
 
             print(
-                f"[JOIN_DATE_SCAN] chat={chat_id} COMPLETE participants={scanned} "
-                f"updated={updated} unresolved={unresolved}",
+                f"[JOIN_DATE_SCAN] chat={chat_id} "
+                f"{'COMPLETE' if group.join_dates_imported else 'PARTIAL'} "
+                f"participants={scanned}/{total or 'unknown'} updated={updated} "
+                f"unresolved={unresolved}",
                 flush=True,
             )
             return {
                 "ok": True,
-                "complete": True,
+                "complete": group.join_dates_imported,
                 "scanned": scanned,
+                "total": total,
                 "updated": updated,
                 "unresolved": unresolved,
             }
@@ -260,7 +268,7 @@ async def process_join_date_extraction_queue() -> bool:
             job_id,
             status="partial" if result.get("unresolved", 0) else "completed",
             scanned=result.get("scanned", 0),
-            total=result.get("scanned", 0),
+            total=result.get("total") or result.get("scanned", 0),
             updated_members=result.get("updated", 0),
             unresolved_members=result.get("unresolved", 0),
             error=None,

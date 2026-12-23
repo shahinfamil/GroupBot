@@ -189,8 +189,8 @@ function renderJoinDateExtractionStatus(status){
   card?.classList.toggle('is-running',busy);
   const total=Number(status.total);
   const scanned=Number(status.scanned)||0;
-  button.disabled=busy||status.status==='completed';
-  button.textContent=busy?'استخراج در حال انجام...':status.status==='completed'?'استخراج کامل شد':status.status==='partial'?'تلاش مجدد برای تاریخ‌های نامشخص':'شروع استخراج';
+  button.disabled=busy;
+  button.textContent=busy?'استخراج در حال انجام...':status.status==='completed'?'بررسی و استخراج مجدد':status.status==='partial'?'تلاش مجدد برای تاریخ‌های نامشخص':'شروع استخراج';
   state.className=`extraction-status ${status.status||'idle'}`;
   const states={idle:'آماده اجرا',queued:'در صف اجرا',running:'در حال استخراج',completed:'کامل‌شده',partial:'استخراج ناقص',failed:'ناموفق'};
   state.textContent=states[status.status]||'وضعیت نامشخص';
@@ -240,7 +240,8 @@ document.querySelector('#start-extraction')?.addEventListener('click',async(even
   button.disabled=true;
   button.textContent='در حال ثبت درخواست...';
   try{
-    const status=await api(`/groups/${selectedChat}/join-date-extraction`,{method:'POST'});
+    const force=document.querySelector('#extraction-status')?.textContent==='کامل‌شده';
+    const status=await api(`/groups/${selectedChat}/join-date-extraction${force?'?force=true':''}`,{method:'POST'});
     renderJoinDateExtractionStatus(status);
     if(['queued','running'].includes(status.status))refreshJoinDateExtractionStatus();
     else showToast(status.status==='completed'?'استخراج قبلاً کامل شده است.':'درخواست استخراج ثبت شد.');
