@@ -4,7 +4,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.deps import require_admin
-from backend.app.core.config import settings
 from backend.app.db.session import get_db
 from backend.app.models.group import Group
 from backend.app.models.userbot_extraction import UserBotExtractionJob
@@ -91,10 +90,6 @@ async def start_join_date_extraction(
         return serialize_job(job)
     if group.join_dates_imported:
         return serialize_job(job, already_complete=True)
-    if not settings.USERBOT_ENABLED:
-        raise HTTPException(status_code=503, detail="یوزربات غیرفعال است؛ USERBOT_ENABLED را روشن کنید")
-    if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
-        raise HTTPException(status_code=503, detail="تنظیمات Telegram API کامل نیست")
 
     if job is None:
         job = UserBotExtractionJob(group_chat_id=chat_id, extraction_type="join_dates")
