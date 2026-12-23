@@ -1,0 +1,32 @@
+.member-join-date {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: #4f5b73;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.member-join-date.unknown {
+  color: #a0a6b4;
+}
+
+.members-table {
+  min-width: 930px;
+}
+
+@media (max-width: 900px) {
+  .members-table {
+    min-width: 0;
+  }
+
+  .members-table td:nth-child(7) {
+    display: none !important;
+  }
+
+  .member-table-user .member-join-date {
+    min-height: 0;
+    margin-top: 2px;
+    font-size: 9px;
+  }
+}

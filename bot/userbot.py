@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from telethon import TelegramClient
 from telethon.errors import FloodWaitError
 
@@ -115,6 +115,8 @@ async def backfill_group_join_dates(
                     participant = getattr(participant_user, "participant", None)
                     joined_at = getattr(participant, "date", None)
                     if joined_at is None:
+                        if progress_callback and (scanned == 1 or scanned % 25 == 0):
+                            await progress_callback(scanned, total, updated)
                         continue
 
                     if member is None:
@@ -151,6 +153,15 @@ async def backfill_group_join_dates(
                     if progress_callback and (scanned == 1 or scanned % 25 == 0):
                         await progress_callback(scanned, total, updated)
 
+                unresolved = (
+                    await session.execute(
+                        select(func.count(GroupMember.id)).where(
+                            GroupMember.group_chat_id == chat_id,
+                            GroupMember.status == "active",
+                            GroupMember.join_date_verified == False,  # noqa: E712
+                        )
+                    )
+                ).scalar_one()
                 group.join_dates_imported = True
                 await session.commit()
 
@@ -158,10 +169,17 @@ async def backfill_group_join_dates(
                 await progress_callback(scanned, getattr(participants, "total", None), updated)
 
             print(
-                f"[JOIN_DATE_SCAN] chat={chat_id} COMPLETE participants={scanned} updated={updated}",
+                f"[JOIN_DATE_SCAN] chat={chat_id} COMPLETE participants={scanned} "
+                f"updated={updated} unresolved={unresolved}",
                 flush=True,
             )
-            return {"ok": True, "complete": True, "scanned": scanned, "updated": updated}
+            return {
+                "ok": True,
+                "complete": True,
+                "scanned": scanned,
+                "updated": updated,
+                "unresolved": unresolved,
+            }
         except Exception as exc:
             print(f"[JOIN_DATE_SCAN] chat={chat_id} FAILED: {exc}", flush=True)
             return {"ok": False, "error": str(exc), "scanned": scanned, "updated": updated}
@@ -216,6 +234,7 @@ async def process_join_date_extraction_queue() -> bool:
         job.scanned = 0
         job.total = None
         job.updated_members = 0
+        job.unresolved_members = 0
         await session.commit()
         job_id = job.id
         chat_id = job.group_chat_id
@@ -239,10 +258,11 @@ async def process_join_date_extraction_queue() -> bool:
             raise RuntimeError(result.get("error") or "استخراج تاریخ عضویت ناموفق بود")
         await _update_extraction_job(
             job_id,
-            status="completed",
+            status="partial" if result.get("unresolved", 0) else "completed",
             scanned=result.get("scanned", 0),
             total=result.get("scanned", 0),
             updated_members=result.get("updated", 0),
+            unresolved_members=result.get("unresolved", 0),
             error=None,
         )
     except Exception as exc:

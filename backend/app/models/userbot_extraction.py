@@ -20,6 +20,7 @@ class UserBotExtractionJob(Base):
     scanned: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     updated_members: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    unresolved_members: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

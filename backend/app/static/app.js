@@ -190,9 +190,9 @@ function renderJoinDateExtractionStatus(status){
   const total=Number(status.total);
   const scanned=Number(status.scanned)||0;
   button.disabled=busy||status.status==='completed';
-  button.textContent=busy?'استخراج در حال انجام...':status.status==='completed'?'استخراج کامل شد':'شروع استخراج';
+  button.textContent=busy?'استخراج در حال انجام...':status.status==='completed'?'استخراج کامل شد':status.status==='partial'?'تلاش مجدد برای تاریخ‌های نامشخص':'شروع استخراج';
   state.className=`extraction-status ${status.status||'idle'}`;
-  const states={idle:'آماده اجرا',queued:'در صف اجرا',running:'در حال استخراج',completed:'کامل‌شده',failed:'ناموفق'};
+  const states={idle:'آماده اجرا',queued:'در صف اجرا',running:'در حال استخراج',completed:'کامل‌شده',partial:'استخراج ناقص',failed:'ناموفق'};
   state.textContent=states[status.status]||'وضعیت نامشخص';
   label.textContent=states[status.status]||'آماده';
   value.textContent=`${extractionPersianDigits(progress)}٪`;
@@ -204,6 +204,8 @@ function renderJoinDateExtractionStatus(status){
     detail.textContent=`${extractionPersianDigits(scanned)} از ${extractionPersianDigits(total)} عضو بررسی شد · ${extractionPersianDigits(status.updated_members||0)} تاریخ ثبت شد`;
   }else if(status.status==='completed'){
     detail.textContent=`استخراج کامل شد · ${extractionPersianDigits(status.updated_members||0)} تاریخ عضویت ثبت شد`;
+  }else if(status.status==='partial'){
+    detail.textContent=`${extractionPersianDigits(status.updated_members||0)} تاریخ ثبت شد · تاریخ ${extractionPersianDigits(status.unresolved_members||0)} عضو فعال از تلگرام قابل دریافت نبود`;
   }else if(status.status==='queued'){
     detail.textContent='درخواست ثبت شد و به‌زودی توسط یوزربات شروع می‌شود.';
   }else if(status.status==='running'){
@@ -437,7 +439,7 @@ async function loadMembers(){
   }
   document.querySelector('#no-member-group').classList.add('hidden');
   document.querySelector('#members-panel').classList.remove('hidden');
-  document.querySelector('#members-table-body').innerHTML='<tr><td colspan="7"><div class="table-empty">در حال دریافت اعضا...</div></td></tr>';
+  document.querySelector('#members-table-body').innerHTML='<tr><td colspan="8"><div class="table-empty">در حال دریافت اعضا...</div></td></tr>';
   try{
     membersCache=await api('/members/'+selectedChat);
     renderMembers(membersCache);
@@ -465,6 +467,9 @@ function renderMembers(members){
   tbody.innerHTML=filtered.length?filtered.map(m=>{
     const name=[m.first_name,m.last_name].filter(Boolean).join(' ')||m.username||'کاربر';
     const statusLabel={active:'فعال',left:'خارج‌شده',muted:'سکوت',banned:'مسدود',kicked:'اخراج‌شده'}[m.status]||m.status;
+    const joinDate=m.join_date_verified&&m.joined_at
+      ? new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'short',day:'numeric',timeZone:'Asia/Tehran'}).format(new Date(m.joined_at))
+      : 'نامشخص';
     const roleLabel={creator:'صاحب گروه',administrator:'ادمین',member:'عضو'}[m.role]||m.role;
     const isPrivileged=m.role==='creator'||m.role==='administrator';
     const muteAction=m.status==='muted'?`<button type="button" class="table-action" data-member-action="unmute" data-user="${m.telegram_id}">رفع سکوت</button>`:`<button type="button" class="table-action" data-member-action="mute" data-user="${m.telegram_id}">سکوت</button>`;
@@ -474,14 +479,15 @@ function renderMembers(members){
     const tagCell=m.member_tag?`<span class="member-tag">🏷 ${escapeHtml(m.member_tag)}</span>`:'';
     const roleCell=`<span class="member-role role-pill ${m.role}">${roleLabel}</span>`;
     const statusCell=`<span class="member-inline-status member-status ${m.status}">${statusLabel}</span>`;
+    const joinDateCell=`<span class="member-join-date ${m.join_date_verified?'verified':'unknown'}">${m.join_date_verified?'📅 '+escapeHtml(joinDate):'📅 نامشخص'}</span>`;
     const isMobile=window.matchMedia('(max-width: 900px)').matches;
     const warnButtons=`<span class="member-warn-buttons"><b>${toPersianNumber(m.warn_count||0)} اخطار</b><button type="button" title="برداشتن یک اخطار" data-member-action="unwarn" data-user="${m.telegram_id}" ${m.warn_count>0?'':'disabled'}>−</button><button type="button" title="پاک‌کردن همه اخطارها" data-member-action="clear-warns" data-user="${m.telegram_id}" ${m.warn_count>0?'':'disabled'}>×</button></span>`;
     const compactMeta=isMobile?`<span class="member-compact-meta"><code>${m.telegram_id}</code><b>${toPersianNumber(m.points||0)} امتیاز</b><b>${toPersianNumber(m.message_count||0)} پیام</b>${warnButtons}</span>`:'';
     const nameDetails=isMobile
-      ? `<div class="member-name-line"><strong>${escapeHtml(name)}</strong>${roleCell}${statusCell}</div><span>${m.username?'@'+escapeHtml(m.username):'بدون یوزرنیم'}</span>${compactMeta}${tagCell}`
+      ? `<div class="member-name-line"><strong>${escapeHtml(name)}</strong>${roleCell}${statusCell}</div><span>${m.username?'@'+escapeHtml(m.username):'بدون یوزرنیم'}</span>${joinDateCell}${compactMeta}${tagCell}`
       : `<strong>${escapeHtml(name)}</strong><span>${m.username?'@'+escapeHtml(m.username):'بدون یوزرنیم'}</span>${tagCell}`;
-    return `<tr><td><div class="member-table-user"><div class="member-avatar">${escapeHtml(name.charAt(0))}</div><div>${nameDetails}</div></div></td><td><code>${m.telegram_id}</code></td><td><span class="role-pill ${m.role}">${roleLabel}</span></td><td>${pointsCell}</td><td><div class="warn-counter"><b>${toPersianNumber(m.warn_count||0)}</b><button type="button" title="برداشتن یک اخطار" data-member-action="unwarn" data-user="${m.telegram_id}" ${m.warn_count>0?'':'disabled'}>−</button><button type="button" title="پاک‌کردن همه اخطارها" data-member-action="clear-warns" data-user="${m.telegram_id}" ${m.warn_count>0?'':'disabled'}>×</button></div></td><td><span class="member-status ${m.status}">${statusLabel}</span></td><td>${memberActions}</td></tr>`;
-  }).join(''):`<tr><td colspan="7"><div class="table-empty">عضوی مطابق فیلتر پیدا نشد.</div></td></tr>`;
+    return `<tr><td><div class="member-table-user"><div class="member-avatar">${escapeHtml(name.charAt(0))}</div><div>${nameDetails}</div></div></td><td><code>${m.telegram_id}</code></td><td><span class="role-pill ${m.role}">${roleLabel}</span></td><td>${pointsCell}</td><td><div class="warn-counter"><b>${toPersianNumber(m.warn_count||0)}</b><button type="button" title="برداشتن یک اخطار" data-member-action="unwarn" data-user="${m.telegram_id}" ${m.warn_count>0?'':'disabled'}>−</button><button type="button" title="پاک‌کردن همه اخطارها" data-member-action="clear-warns" data-user="${m.telegram_id}" ${m.warn_count>0?'':'disabled'}>×</button></div></td><td><span class="member-status ${m.status}">${statusLabel}</span></td><td>${joinDateCell}</td><td>${memberActions}</td></tr>`;
+  }).join(''):`<tr><td colspan="8"><div class="table-empty">عضوی مطابق فیلتر پیدا نشد.</div></td></tr>`;
 }
 
 function toPersianNumber(value){return String(value).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);}

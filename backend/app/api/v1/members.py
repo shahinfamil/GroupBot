@@ -285,6 +285,7 @@ async def list_members(chat_id: int, search: str = "", db: AsyncSession = Depend
                 "message_count": total_messages,
                 "level": level,
                 "joined_at": member.joined_at,
+                "join_date_verified": member.join_date_verified,
                 "deleted": deleted,
                 "member_tag": member.member_tag,
             }
