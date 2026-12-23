@@ -286,15 +286,22 @@ async def personal_stats_command(message: Message, bot):
     )
     join_date = persian_datetime(joined_at)[0] if joined_at else "نامشخص"
     membership_duration = format_membership_duration(joined_at) if joined_at else "نامشخص"
-    template = (settings.personal_stats_template if settings else None) or (
-        "📊 آمار شما\n"
-        "💯 پیام‌ها: {message_count}\n"
-        "🏅 امتیازها: {points}\n"
-        "🏆 سطح: {level}\n"
-        "📅 تاریخ عضویت: {join_date}\n"
-        "⏳ مدت عضویت: {membership_duration}\n"
-        "📈 تا {next_level}: {progress}   {progress_bar}%"
-    )
+    template = (settings.personal_stats_template if settings else None) or ""
+    legacy_default_templates = {
+        "📊 آمار شما\n💬 پیام‌ها: {message_count}\n🏅 امتیازها: {points}\n🏆 سطح: {level}",
+        "📊 آمار شما\n💬 پیام‌ها: {message_count}\n🏅 امتیازها: {points}\n🏆 سطح: {level}\n📈 تا {next_level}: {progress}   {progress_bar}%",
+    }
+    if not template or template in legacy_default_templates:
+        template = (
+            "📊 آمار {name}\n"
+            "━━━━━━━━━━━━━━\n"
+            "💬 پیام‌ها: {message_count}\n"
+            "🏅 امتیازها: {points}\n"
+            "🏆 سطح فعلی: {level}\n"
+            "📈 پیشرفت تا {next_level}: {progress}% {progress_bar}\n"
+            "📅 تاریخ عضویت: {join_date}\n"
+            "⏳ مدت عضویت: {membership_duration}"
+        )
     text = template.format(
         name=name,
         message_count=message_count,
@@ -309,7 +316,7 @@ async def personal_stats_command(message: Message, bot):
     )
 
     if "{progress" not in template and "{progress_bar}" not in template:
-        text += f"\n📈 تا {next_level}: {progress_percent}%\n{progress_bar}"
+        text += f"\n📈 پیشرفت تا {next_level}: {progress_percent}% {progress_bar}"
     if "{join_date}" not in template:
         text += f"\n📅 تاریخ عضویت: {join_date}"
     if "{membership_duration}" not in template:
