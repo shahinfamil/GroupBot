@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import timezone
 from html import escape
 
 from aiogram import Router, Bot, F
@@ -94,7 +95,7 @@ async def migrate_group_to_supergroup(message: Message):
 
 @router.chat_member()
 async def on_chat_member_updated(event: ChatMemberUpdated, bot: Bot):
-    """ثبت ورود/خروج اعضا + ارسال خوش‌آمد از chat_member."""
+    """ثبت ورود/خروج اعضا + تاریخ عضویت برای عضو جدید + خوش‌آمد."""
     chat = event.chat
     if chat.type not in ("group", "supergroup"):
         return
@@ -125,11 +126,17 @@ async def on_chat_member_updated(event: ChatMemberUpdated, bot: Bot):
                 session, chat.id, user, role=new_status, status="active"
             )
 
-            custom_title = str(getattr(event.new_chat_member, "custom_title", "") or "").strip()
             if member:
+                custom_title = str(getattr(event.new_chat_member, "custom_title", "") or "").strip()
                 member.member_tag = custom_title or member.member_tag
-                member.joined_at = event.date
+
+                # عضو جدید → تاریخ عضویت = زمان ورود (بدون نیاز به history)
+                join_dt = event.date
+                if join_dt is not None and getattr(join_dt, "tzinfo", None) is None:
+                    join_dt = join_dt.replace(tzinfo=timezone.utc)
+                member.joined_at = join_dt
                 member.join_date_verified = True
+
                 await session.commit()
 
             settings = group.settings if group else None
@@ -190,13 +197,11 @@ async def on_chat_member_updated(event: ChatMemberUpdated, bot: Bot):
             )
             member = result.scalar_one_or_none()
             if member and member.status not in ("banned", "kicked"):
-                # بن صریح را با left/kicked overwrite نکن
                 member.status = "kicked" if new_status == "kicked" else "left"
                 await session.commit()
 
             settings = group.settings if group else None
 
-        # خداحافظی از chat_member (قابل‌اعتمادتر از left_chat_member)
         if (
             settings
             and getattr(settings, "goodbye_enabled", False)

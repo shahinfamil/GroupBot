@@ -65,31 +65,23 @@ async def backfill_group_join_dates(
     chat_id: int,
     progress_callback: Callable[[int, int | None, int], Awaitable[None]] | None = None,
 ) -> dict:
-    """Import actual participant join dates exposed by Telegram's MTProto API."""
+    """
+    تاریخ عضویت = تاریخ اولین پیام هر کاربر در گروه.
+    تعداد پیام‌ها را تغییر نمی‌دهد؛ فقط joined_at و join_date_verified را پر می‌کند.
+    """
     if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
         return {"ok": False, "error": "TELEGRAM_API_ID و TELEGRAM_API_HASH تنظیم نشده‌اند"}
 
     async with _join_date_lock:
         try:
             client = await get_shared_client()
-            entity = await client.get_entity(chat_id)
+            await client.get_entity(chat_id)
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-        # تاریخ تأسیس گروه/کانال — برای سازنده وقتی participant.date ندارد
-        group_created_at = None
-        try:
-            date_val = getattr(entity, "date", None)
-            if date_val is not None:
-                if getattr(date_val, "tzinfo", None) is None:
-                    date_val = date_val.replace(tzinfo=timezone.utc)
-                group_created_at = date_val
-        except Exception:
-            group_created_at = None
-
         scanned = 0
         updated = 0
-        total = None
+        unresolved = 0
         try:
             async with AsyncSessionLocal() as session:
                 group = (
@@ -97,88 +89,83 @@ async def backfill_group_join_dates(
                 ).scalar_one_or_none()
                 if group is None:
                     return {"ok": False, "error": "گروه در پایگاه داده پیدا نشد"}
-                if group.join_dates_imported:
-                    pending_member_id = (
-                        await session.execute(
-                            select(GroupMember.id)
-                            .where(
-                                GroupMember.group_chat_id == chat_id,
-                                GroupMember.status == "active",
-                                GroupMember.join_date_verified == False,  # noqa: E712
-                            )
-                            .limit(1)
-                        )
-                    ).scalar_one_or_none()
-                    if pending_member_id is None:
-                        return {"ok": True, "complete": True, "skipped": True, "updated": 0}
 
-                members = (
+                pending_members = (
                     await session.execute(
-                        select(GroupMember).where(GroupMember.group_chat_id == chat_id)
+                        select(GroupMember).where(
+                            GroupMember.group_chat_id == chat_id,
+                            GroupMember.status == "active",
+                            GroupMember.join_date_verified == False,  # noqa: E712
+                        )
                     )
                 ).scalars().all()
-                members_by_id = {member.user_telegram_id: member for member in members}
 
-                participants = client.iter_participants(entity, aggressive=True)
-                async for participant_user in participants:
-                    scanned += 1
-                    total = getattr(participants, "total", None)
-                    member = members_by_id.get(participant_user.id)
-                    participant = getattr(participant_user, "participant", None)
-                    joined_at = getattr(participant, "date", None) if participant else None
-                    participant_type = type(participant).__name__ if participant else ""
-                    is_creator = participant_type.endswith("Creator")
+                if not pending_members and group.join_dates_imported:
+                    return {"ok": True, "complete": True, "skipped": True, "updated": 0}
 
-                    if joined_at is not None and getattr(joined_at, "tzinfo", None) is None:
-                        joined_at = joined_at.replace(tzinfo=timezone.utc)
-
-                    # سازنده بدون date → تاریخ تأسیس گروه
-                    if joined_at is None and is_creator and group_created_at is not None:
-                        joined_at = group_created_at
-
-                    if joined_at is None:
-                        if progress_callback and (scanned == 1 or scanned % 25 == 0):
-                            await progress_callback(scanned, total, updated)
-                        continue
-
-                    if member is None:
-                        member = GroupMember(
-                            group_chat_id=chat_id,
-                            user_telegram_id=participant_user.id,
-                            username=getattr(participant_user, "username", None),
-                            first_name=getattr(participant_user, "first_name", None),
-                            last_name=getattr(participant_user, "last_name", None),
-                            role=(
-                                "creator"
-                                if is_creator
-                                else "administrator"
-                                if participant_type.endswith("Admin")
-                                else "member"
-                            ),
-                            status="active",
-                            joined_at=joined_at,
-                            join_date_verified=True,
+                if not pending_members:
+                    pending_members = (
+                        await session.execute(
+                            select(GroupMember).where(
+                                GroupMember.group_chat_id == chat_id,
+                                GroupMember.status == "active",
+                            )
                         )
-                        session.add(member)
-                        members_by_id[participant_user.id] = member
-                        updated += 1
-                        if progress_callback and (scanned == 1 or scanned % 25 == 0):
-                            await progress_callback(scanned, total, updated)
+                    ).scalars().all()
+
+                pending_ids = {m.user_telegram_id for m in pending_members}
+                members_by_id = {m.user_telegram_id: m for m in pending_members}
+                first_msg_at: dict[int, datetime] = {}
+
+                if not pending_ids:
+                    group.join_dates_imported = True
+                    await session.commit()
+                    return {
+                        "ok": True,
+                        "complete": True,
+                        "scanned": 0,
+                        "total": 0,
+                        "updated": 0,
+                        "unresolved": 0,
+                    }
+
+                # از قدیم → جدید: اولین دیده‌شدن هر کاربر = اولین پیامش
+                async for message in client.iter_messages(chat_id, reverse=True):
+                    scanned += 1
+                    if getattr(message, "action", None) is not None:
                         continue
 
+                    sender_id = getattr(message, "sender_id", None)
+                    if not sender_id or sender_id not in pending_ids:
+                        continue
+                    if sender_id in first_msg_at:
+                        continue
+
+                    msg_date = getattr(message, "date", None)
+                    if msg_date is None:
+                        continue
+                    if getattr(msg_date, "tzinfo", None) is None:
+                        msg_date = msg_date.replace(tzinfo=timezone.utc)
+
+                    first_msg_at[sender_id] = msg_date
+
+                    if progress_callback and (scanned == 1 or scanned % 200 == 0):
+                        await progress_callback(scanned, None, len(first_msg_at))
+
+                    if len(first_msg_at) >= len(pending_ids):
+                        break
+
+                for user_id, joined_at in first_msg_at.items():
+                    member = members_by_id.get(user_id)
+                    if not member:
+                        continue
                     member.joined_at = joined_at
                     member.join_date_verified = True
-                    if is_creator:
-                        member.role = "creator"
                     updated += 1
-                    if updated % 100 == 0:
-                        await session.commit()
-                    if progress_callback and (scanned == 1 or scanned % 25 == 0):
-                        await progress_callback(scanned, total, updated)
 
-                total = getattr(participants, "total", None)
                 await session.flush()
-                unresolved_in_db = (
+
+                unresolved = (
                     await session.execute(
                         select(func.count(GroupMember.id)).where(
                             GroupMember.group_chat_id == chat_id,
@@ -187,27 +174,24 @@ async def backfill_group_join_dates(
                         )
                     )
                 ).scalar_one()
-                unresolved_from_telegram = max((total or scanned) - updated, 0)
-                unresolved = max(unresolved_in_db, unresolved_from_telegram)
-                scan_reached_reported_total = total is None or scanned >= total
-                group.join_dates_imported = scan_reached_reported_total and unresolved == 0
+
+                group.join_dates_imported = unresolved == 0
                 await session.commit()
 
             if progress_callback:
-                await progress_callback(scanned, total, updated)
+                await progress_callback(scanned, scanned, updated)
 
             print(
                 f"[JOIN_DATE_SCAN] chat={chat_id} "
-                f"{'COMPLETE' if group.join_dates_imported else 'PARTIAL'} "
-                f"participants={scanned}/{total or 'unknown'} updated={updated} "
-                f"unresolved={unresolved}",
+                f"{'COMPLETE' if unresolved == 0 else 'PARTIAL'} "
+                f"messages_scanned≈{scanned} updated={updated} unresolved={unresolved}",
                 flush=True,
             )
             return {
                 "ok": True,
-                "complete": group.join_dates_imported,
+                "complete": unresolved == 0,
                 "scanned": scanned,
-                "total": total,
+                "total": scanned,
                 "updated": updated,
                 "unresolved": unresolved,
             }
