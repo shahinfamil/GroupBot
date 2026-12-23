@@ -18,6 +18,7 @@ class Group(Base):
     # وضعیت گروه
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     history_imported: Mapped[bool] = mapped_column(Boolean, default=False)
+    join_dates_imported: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     history_imported_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     history_scan_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     

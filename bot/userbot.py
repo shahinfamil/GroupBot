@@ -14,6 +14,7 @@ from backend.app.models.member import GroupMember, UserBotScanState
 _client: TelegramClient | None = None
 _client_lock = asyncio.Lock()
 _scan_lock = asyncio.Lock()
+_join_date_lock = asyncio.Lock()
 
 
 async def get_shared_client() -> TelegramClient:
@@ -54,6 +55,85 @@ async def _fetch_profile(client: TelegramClient, user_id: int) -> tuple[str | No
         )
     except Exception:
         return None, None, None
+
+
+async def backfill_group_join_dates(chat_id: int) -> dict:
+    """Import actual participant join dates exposed by Telegram's MTProto API."""
+    if not settings.TELEGRAM_API_ID or not settings.TELEGRAM_API_HASH:
+        return {"ok": False, "error": "TELEGRAM_API_ID و TELEGRAM_API_HASH تنظیم نشده‌اند"}
+
+    async with _join_date_lock:
+        try:
+            client = await get_shared_client()
+            entity = await client.get_entity(chat_id)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+        scanned = 0
+        updated = 0
+        try:
+            async with AsyncSessionLocal() as session:
+                group = (
+                    await session.execute(select(Group).where(Group.chat_id == chat_id))
+                ).scalar_one_or_none()
+                if group is None:
+                    return {"ok": False, "error": "گروه در پایگاه داده پیدا نشد"}
+                if group.join_dates_imported:
+                    return {"ok": True, "complete": True, "skipped": True, "updated": 0}
+
+                members = (
+                    await session.execute(
+                        select(GroupMember).where(GroupMember.group_chat_id == chat_id)
+                    )
+                ).scalars().all()
+                members_by_id = {member.user_telegram_id: member for member in members}
+
+                async for participant_user in client.iter_participants(entity):
+                    scanned += 1
+                    member = members_by_id.get(participant_user.id)
+                    participant = getattr(participant_user, "participant", None)
+                    joined_at = getattr(participant, "date", None)
+                    if member is None or joined_at is None:
+                        continue
+
+                    member.joined_at = joined_at
+                    member.join_date_verified = True
+                    updated += 1
+                    if updated % 100 == 0:
+                        await session.commit()
+
+                group.join_dates_imported = True
+                await session.commit()
+
+            print(
+                f"[JOIN_DATE_SCAN] chat={chat_id} COMPLETE participants={scanned} updated={updated}",
+                flush=True,
+            )
+            return {"ok": True, "complete": True, "scanned": scanned, "updated": updated}
+        except Exception as exc:
+            print(f"[JOIN_DATE_SCAN] chat={chat_id} FAILED: {exc}", flush=True)
+            return {"ok": False, "error": str(exc), "scanned": scanned, "updated": updated}
+
+
+async def backfill_all_active_group_join_dates() -> list[dict]:
+    async with AsyncSessionLocal() as session:
+        chat_ids = list(
+            (
+                await session.execute(
+                    select(Group.chat_id).where(
+                        Group.is_active == True,  # noqa: E712
+                        Group.join_dates_imported == False,  # noqa: E712
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    results = []
+    for chat_id in chat_ids:
+        results.append({"chat_id": chat_id, **await backfill_group_join_dates(chat_id)})
+    return results
 
 
 async def scan_group_history(chat_id: int, batch_size: int = 300) -> dict:

@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime
 
 from aiogram.filters import Filter
 from aiogram import F, Router
@@ -11,7 +12,7 @@ from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.group import Group
 from backend.app.models.member import GroupMember
 from shared.levels import calculate_level, parse_level_settings
-from bot.services.template import persian_datetime
+from bot.services.template import IRAN_TIMEZONE, persian_datetime
 
 router = Router()
 
@@ -62,6 +63,32 @@ PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 def persian_number(value: int) -> str:
     text = f"{value:,}".replace(",", "٬")
     return text.translate(PERSIAN_DIGITS)
+
+
+def format_membership_duration(joined_at: datetime) -> str:
+    if joined_at.tzinfo is None:
+        joined_at = joined_at.replace(tzinfo=IRAN_TIMEZONE)
+    else:
+        joined_at = joined_at.astimezone(IRAN_TIMEZONE)
+    now = datetime.now(IRAN_TIMEZONE)
+    elapsed_seconds = max(int((now - joined_at).total_seconds()), 0)
+    days, remaining_seconds = divmod(elapsed_seconds, 24 * 60 * 60)
+    hours, remaining_seconds = divmod(remaining_seconds, 60 * 60)
+    minutes = remaining_seconds // 60
+
+    if days:
+        parts = [f"{persian_number(days)} روز"]
+        if hours:
+            parts.append(f"{persian_number(hours)} ساعت")
+        return " و ".join(parts)
+    if hours:
+        parts = [f"{persian_number(hours)} ساعت"]
+        if minutes:
+            parts.append(f"{persian_number(minutes)} دقیقه")
+        return " و ".join(parts)
+    if minutes:
+        return f"{persian_number(minutes)} دقیقه"
+    return "کمتر از یک دقیقه"
 
 
 MAX_POINTS_BALANCE = 2_147_483_647
@@ -252,11 +279,20 @@ async def personal_stats_command(message: Message, bot):
         or message.from_user.username
         or "کاربر"
     )
+    joined_at = (
+        getattr(member, "joined_at", None)
+        if member and getattr(member, "join_date_verified", False)
+        else None
+    )
+    join_date = persian_datetime(joined_at)[0] if joined_at else "نامشخص"
+    membership_duration = format_membership_duration(joined_at) if joined_at else "نامشخص"
     template = (settings.personal_stats_template if settings else None) or (
         "📊 آمار شما\n"
         "💯 پیام‌ها: {message_count}\n"
         "🏅 امتیازها: {points}\n"
         "🏆 سطح: {level}\n"
+        "📅 تاریخ عضویت: {join_date}\n"
+        "⏳ مدت عضویت: {membership_duration}\n"
         "📈 تا {next_level}: {progress}   {progress_bar}%"
     )
     text = template.format(
@@ -268,10 +304,16 @@ async def personal_stats_command(message: Message, bot):
         progress_bar=progress_bar,
         next_level=next_level,
         combined_score=combined_score,
+        join_date=join_date,
+        membership_duration=membership_duration,
     )
 
     if "{progress" not in template and "{progress_bar}" not in template:
         text += f"\n📈 تا {next_level}: {progress_percent}%\n{progress_bar}"
+    if "{join_date}" not in template:
+        text += f"\n📅 تاریخ عضویت: {join_date}"
+    if "{membership_duration}" not in template:
+        text += f"\n⏳ مدت عضویت: {membership_duration}"
 
     await message.reply(text, parse_mode=None)
 

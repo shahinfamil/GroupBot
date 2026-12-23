@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from datetime import datetime
 from html import escape
 
 from aiogram import Router, Bot, F
@@ -66,12 +65,19 @@ async def any_my_chat_member(event: ChatMemberUpdated, bot: Bot):
                 session.add(settings)
                 logger.info("New group saved to database")
 
-            if not group.history_imported:
+            scan_history = not group.history_imported
+            scan_join_dates = not group.join_dates_imported
+
+            await session.commit()
+
+            if scan_history:
                 from bot.userbot import scan_group_history
 
                 asyncio.create_task(scan_group_history(chat.id, batch_size=300))
+            if scan_join_dates:
+                from bot.userbot import backfill_group_join_dates
 
-            await session.commit()
+                asyncio.create_task(backfill_group_join_dates(chat.id))
 
     elif new_status in ("left", "kicked"):
         logger.info(">>> Bot was REMOVED from the group")
@@ -134,11 +140,8 @@ async def on_chat_member_updated(event: ChatMemberUpdated, bot: Bot):
             custom_title = str(getattr(event.new_chat_member, "custom_title", "") or "").strip()
             if member:
                 member.member_tag = custom_title or member.member_tag
-                member.joined_at = (
-                    datetime.now(member.joined_at.tzinfo)
-                    if getattr(member, "joined_at", None) and member.joined_at.tzinfo
-                    else datetime.now()
-                )
+                member.joined_at = event.date
+                member.join_date_verified = True
                 await session.commit()
 
             settings = group.settings if group else None

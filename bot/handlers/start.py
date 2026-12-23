@@ -1,3 +1,5 @@
+import asyncio
+
 from aiogram import Router, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
@@ -162,12 +164,19 @@ async def sync_group(message: Message, bot):
             await session.flush()
             session.add(GroupSettings(group_id=group.id))
 
-        if not group.history_imported:
-            import asyncio
-            from bot.userbot import scan_group_history
-            asyncio.create_task(scan_group_history(message.chat.id, batch_size=500))
+        scan_history = not group.history_imported
+        scan_join_dates = not group.join_dates_imported
 
         await session.commit()
+
+        if scan_history:
+            from bot.userbot import scan_group_history
+
+            asyncio.create_task(scan_group_history(message.chat.id, batch_size=500))
+        if scan_join_dates:
+            from bot.userbot import backfill_group_join_dates
+
+            asyncio.create_task(backfill_group_join_dates(message.chat.id))
 
     await message.answer(
         f"✅ گروه با موفقیت در پنل همگام شد:\n"
